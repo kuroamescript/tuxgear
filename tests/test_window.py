@@ -7,12 +7,12 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 try:
     from PyQt6 import sip
-    from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt
+    from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt, QTimer
     from PyQt6.QtGui import QCloseEvent, QKeyEvent
     from PyQt6.QtTest import QTest
     from PyQt6.QtGui import QFont, QIcon, QWheelEvent
-    from PyQt6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QFormLayout, QLabel, QProgressBar,
-                                 QStyleFactory, QTabWidget, QWidget)
+    from PyQt6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QFormLayout, QLabel, QMessageBox,
+                                 QProgressBar, QStyleFactory, QTabWidget, QWidget)
     from tuxgear import headset_service, headset_tabs, i18n, pages, service, sound_page, window
     from tuxgear.mouse_tabs import MouseSettings
     from tests.test_headset_tabs import wait_for
@@ -542,36 +542,82 @@ class WindowTest(unittest.TestCase):
         self.assertNotIn("Not available yet.", i18n.STRINGS)
 
     def test_the_profile_row_changes_show_in_the_stages_at_once(self):
-        # was: a change on the Profiles page shows up in the mouse's card; the row is on the card now
+        # the row sits below the card; a change in its menu reaches the settings of the same mouse
         w, mice = self.mouse_window(store_profiles=[profile(name="Game")], active="Game")
-        row = w.columns()[1].card.profile_row
-        box = row.combo
+        column = w.columns()[1]
+        box = column.profile_row.combo
         with mock.patch.object(pages.QInputDialog, "getText", return_value=("Night", True)):
-            row.actions["new"].trigger()
+            column.profile_row.actions["new"].trigger()
         self.assertEqual([box.itemText(i) for i in range(box.count())], ["Mouse profile", "Game", "Night"])
         with mock.patch.object(pages.QInputDialog, "getText", return_value=("Racing", True)):
-            row.actions["rename"].trigger()
+            column.profile_row._rename("Game")
         self.assertEqual([box.itemText(i) for i in range(box.count())], ["Mouse profile", "Racing", "Night"])
+        stage = column.tabs.stage_group.buttons()[1]  # Racing has two stages, the second selected
+        self.assertTrue(not stage.isHidden() and stage.isChecked())
         # MouseService.activate saves the choice before it writes to the mouse
         with mock.patch.object(mice, "activate", side_effect=mice.store.set_active):
             box.activated.emit(box.findText("Night"))
-        self.assertEqual(box.currentText(), "Racing")  # no confirmation yet: the card shows what the store holds
+        self.assertEqual(box.currentText(), "Racing")  # not confirmed yet: the row shows what the store holds
         mice.changed.emit(state())
         self.assertEqual(box.currentText(), "Night")
-        # a swapped card keeps the wiring
+
+    def swap_readings(self, w, battery=91):
         w.show_readings([reading("A50 X", 80, pid=0x0B0B, source="astro_a50x"),
-                         reading(REF.name, 90, pid=0xC54D, source="hidpp")])
-        with mock.patch.object(w.columns()[1].tabs, "_refresh") as refresh:
-            with mock.patch.object(pages.QInputDialog, "getText", return_value=("Calm", True)):
-                w.columns()[1].card.profile_row.actions["new"].trigger()
-        refresh.assert_called_once_with()
+                         reading(REF.name, battery, pid=0xC54D, source="hidpp")])
+
+    def answer_dialog(self, during, finish):
+        """Runs `during` once a modal dialog is open (inside its own event loop), then `finish(dialog)`."""
+        def step():
+            dialog = QApplication.activeModalWidget()
+            if dialog is None:
+                QTimer.singleShot(10, step)
+                return
+            during()
+            QTimer.singleShot(0, lambda: finish(QApplication.activeModalWidget() or dialog))
+        QTimer.singleShot(10, step)
+
+    def test_a_rescan_while_the_delete_question_is_open_changes_nothing_but_the_card(self):
+        # the real nested event loop: the old card is deleted inside it; the dialog must survive
+        w, mice = self.mouse_window([profile(name="Game"), profile(name="Work")], active="Game")
+        row = w.columns()[1].profile_row
+        old_card = w.columns()[1].card
+        self.answer_dialog(lambda: self.swap_readings(w), lambda d: d.button(QMessageBox.StandardButton.Yes).click())
+        row.actions["delete"].menu().actions()[1].trigger()  # Work
+        self.app.processEvents()
+        self.assertIsNot(w.columns()[1].card, old_card)  # the card really was swapped
+        self.assertIs(w.columns()[1].profile_row, row)
+        self.assertEqual([p.name for p in mice.store.profiles(REF.unit_id)], ["Game"])
+
+    def test_a_rescan_while_the_name_dialog_is_open_still_saves_the_profile(self):
+        w, mice = self.mouse_window([profile(name="Game")])
+        row = w.columns()[1].profile_row
+
+        def type_name(dialog):
+            dialog.setTextValue("Night")
+            dialog.accept()
+        self.answer_dialog(lambda: self.swap_readings(w), type_name)
+        row.actions["new"].trigger()
+        self.app.processEvents()
+        self.assertEqual([p.name for p in mice.store.profiles(REF.unit_id)], ["Game", "Night"])
+        self.assertEqual(row.message.text(), 'Saved as "Night". Pick it under Profile to use it.')
+
+    def test_the_mouse_going_while_a_dialog_is_open_changes_nothing(self):
+        w, mice = self.mouse_window([profile(name="Game"), profile(name="Work")], active="Game")
+        row = w.columns()[1].profile_row
+        before = mice.store.path.read_text()
+        self.answer_dialog(lambda: mice.mice.emit([]), lambda d: d.button(QMessageBox.StandardButton.Yes).click())
+        row.actions["delete"].menu().actions()[1].trigger()
+        self.app.processEvents()
+        self.assertIsNone(w.columns()[1].profile_row)  # the column was rebuilt without a mouse
+        self.assertEqual(mice.store.path.read_text(), before)
+        self.assertEqual(mice.calls, [])
 
     def test_mouse_column_has_card_and_tabs_headset_has_card_only(self):
         w, mice = self.mouse_window()
         headset, mouse = w.columns()
         self.assertIsInstance(headset.card, window.DeviceCard)
         self.assertIsNone(headset.tabs)
-        self.assertIsNone(headset.card.profile_row)
+        self.assertIsNone(headset.profile_row)
         self.assertIsInstance(mouse.tabs, MouseSettings)
         self.assertTrue(mouse.tabs.isVisible())
         self.assertGreater(mouse.tabs.y(), mouse.card.y())  # tabs sit below the card
@@ -605,13 +651,13 @@ class WindowTest(unittest.TestCase):
 
     def test_profile_combo_lists_mouse_profile_first(self):
         w, mice = self.mouse_window([profile(name="Game"), profile(name="Work")], active="Work")
-        box = w.columns()[1].card.profile_row.combo
+        box = w.columns()[1].profile_row.combo
         self.assertIsInstance(box, QComboBox)
         self.assertEqual([box.itemText(i) for i in range(box.count())], ["Mouse profile", "Game", "Work"])
         self.assertEqual(box.currentText(), "Work")
         self.assertEqual(box.accessibleName(), "Profile")
         self.assertEqual(box.cursor().shape(), Qt.CursorShape.PointingHandCursor)
-        self.assertIn(box, [l.buddy() for l in w.columns()[1].card.findChildren(QLabel)])
+        self.assertIn(box, [l.buddy() for l in w.columns()[1].profile_row.findChildren(QLabel)])
         box.activated.emit(0)
         box.activated.emit(1)
         self.assertEqual(mice.calls, [("activate", REF.unit_id, None), ("activate", REF.unit_id, "Game")])
@@ -634,15 +680,15 @@ class WindowTest(unittest.TestCase):
             widget = widget.nextInFocusChain()
             if widget is w.nav:
                 break
-        self.assertEqual(chain[:4], [w.nav, mouse.card.profile_row.combo, mouse.card.profile_row.menu_button,
+        self.assertEqual(chain[:4], [w.nav, mouse.profile_row.combo, mouse.profile_row.menu_button,
                                      mouse.tabs.stage_group.buttons()[0]])
         self.assertEqual(chain[-1], w.refresh_button)
         self.assertNotIn(w.overview, chain)
         # still true after a rescan swaps a card for new values
         w.show_readings([reading("A50 X", 80, pid=0x0B0B, source="astro_a50x"),
                          reading(REF.name, 90, pid=0xC54D, source="hidpp")])
-        order = [x for x in self.focus_chain(w) if x in (w.nav, w.columns()[1].card.profile_row.combo, w.refresh_button)]
-        self.assertEqual(order, [w.nav, w.columns()[1].card.profile_row.combo, w.refresh_button])
+        order = [x for x in self.focus_chain(w) if x in (w.nav, w.columns()[1].profile_row.combo, w.refresh_button)]
+        self.assertEqual(order, [w.nav, w.columns()[1].profile_row.combo, w.refresh_button])
 
     def focus_chain(self, w):
         chain, widget = [], w.nav
@@ -679,7 +725,7 @@ class WindowTest(unittest.TestCase):
         self.app.processEvents()
         mouse = w.columns()[1]
         self.assertIsInstance(mouse.tabs, MouseSettings)
-        self.assertIsNotNone(mouse.card.profile_row.combo)
+        self.assertIsNotNone(mouse.profile_row.combo)
         self.assertTrue(w.mouse_error.isVisible())
         self.assertIn("Broken pipe", w.mouse_error.text())
         self.assertLess(w.mouse_error.y(), w.pages.y())
@@ -770,13 +816,13 @@ class WindowTest(unittest.TestCase):
         mouse = w.columns()[1]
         self.assertIsNotNone(mouse.tabs)
         self.assertFalse(mouse.tabs.isEnabled())
-        self.assertFalse(mouse.card.profile_row.combo.isEnabled())
+        self.assertTrue(mouse.profile_row.combo.isEnabled())  # "Mouse profile" stays reachable
         self.assertIn(hint, [l.text() for l in mouse.card.findChildren(QLabel) if l.isVisibleTo(mouse.card)])
         mice.problem.emit(REF.unit_id, "The mouse did not answer.")  # the cause reaches the kept tabs
         self.assertIn("The mouse did not answer.", [l.text() for l in mouse.tabs.findChildren(QLabel)])
         mice.mice.emit([state()])  # back
         mouse = w.columns()[1]
-        self.assertTrue(mouse.tabs.isEnabled() and mouse.card.profile_row.combo.isEnabled())
+        self.assertTrue(mouse.tabs.isEnabled() and mouse.profile_row.combo.isEnabled())
         self.assertNotIn(hint, [l.text() for l in mouse.card.findChildren(QLabel)])
         os.environ["LC_ALL"] = "de_DE.UTF-8"
         mice.mice.emit([state(answering=False)])
@@ -785,7 +831,7 @@ class WindowTest(unittest.TestCase):
 
     def test_picking_the_active_profile_again_sends_nothing(self):
         w, mice = self.mouse_window([profile(name="Game"), profile(name="Work")], active="Work")
-        box = w.columns()[1].card.profile_row.combo
+        box = w.columns()[1].profile_row.combo
         box.activated.emit(box.findText("Work"))  # `activated` fires on a re-pick too
         self.assertEqual(mice.calls, [])
         mice.store.set_active(REF.unit_id, None)
@@ -796,7 +842,7 @@ class WindowTest(unittest.TestCase):
 
     def test_refused_profile_switch_puts_the_profile_combo_back(self):
         w, mice = self.mouse_window([profile(name="Game"), profile(name="Work")], active="Work")
-        box = w.columns()[1].card.profile_row.combo
+        box = w.columns()[1].profile_row.combo
         box.setCurrentIndex(1)
         box.activated.emit(1)
         mice.problem.emit(REF.unit_id, "Changing settings needs Experimental drivers for this mouse.")
@@ -804,7 +850,7 @@ class WindowTest(unittest.TestCase):
 
     def test_wheel_over_the_profile_combo_scrolls_instead_of_switching_profiles(self):
         w, mice = self.mouse_window([profile(name="Game"), profile(name="Work")], active="Game")
-        box = w.columns()[1].card.profile_row.combo
+        box = w.columns()[1].profile_row.combo
         w.refresh_button.setFocus()
         self.assertEqual(box.focusPolicy(), Qt.FocusPolicy.StrongFocus)
         event = QWheelEvent(QPointF(5, 5), QPointF(box.mapToGlobal(QPoint(5, 5))), QPoint(), QPoint(0, -120),
@@ -823,7 +869,7 @@ class WindowTest(unittest.TestCase):
         self.assertNotIsInstance(mouse.tabs, headset_tabs.HeadsetSettings)
         self.assertTrue(headset.tabs.isVisible())
         self.assertGreater(headset.tabs.y(), headset.card.y())  # tabs sit below the card
-        self.assertIsNone(headset.card.profile_row)
+        self.assertIsNone(headset.profile_row)
         # a rescan and a new discovery keep the settings
         tabs = headset.tabs
         readings = [reading("A50 X", 81, pid=0x0B0B, source="astro_a50x"),
@@ -871,7 +917,7 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(chain[0], w.nav)
         n = len(headset_stops)  # one section after the other in the same page
         self.assertEqual(chain[1:1 + n], headset_stops)
-        self.assertEqual(chain[1 + n:4 + n], [mouse.card.profile_row.combo, mouse.card.profile_row.menu_button,
+        self.assertEqual(chain[1 + n:4 + n], [mouse.profile_row.combo, mouse.profile_row.menu_button,
                                               mouse.tabs.stage_group.buttons()[0]])
         self.assertEqual(chain[-1], w.refresh_button)
 

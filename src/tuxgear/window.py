@@ -4,7 +4,7 @@ from dataclasses import replace
 
 from PyQt6.QtCore import QEvent, QSize, Qt
 from PyQt6.QtGui import QFont, QIcon
-from PyQt6.QtWidgets import (QAbstractSlider, QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel,
+from PyQt6.QtWidgets import (QAbstractSlider, QFrame, QGridLayout, QHBoxLayout, QLabel,
                              QListWidget, QListWidgetItem, QMainWindow, QPushButton, QScrollArea, QSizePolicy,
                              QStackedWidget, QVBoxLayout, QWidget)
 
@@ -117,12 +117,8 @@ class DeviceCard(QFrame):
         info.addStretch()
         top.addLayout(info, 1)
         outer.addLayout(top)
-        self.profile_row = None
         if mouse is not None and not mouse.answering:
             outer.addWidget(tone(wrapping_label(tr("The mouse does not answer. Switch it on or move it.")), "warn"))
-        if mouse is not None:
-            self.profile_row = ProfileRow(mouse, mice)
-            outer.addWidget(self.profile_row)
         outer.addStretch()  # a card stretched to its neighbour's height keeps its content at the top
 
     def title(self) -> str:
@@ -168,11 +164,16 @@ class DeviceColumn(QWidget):
         self._box.setSpacing(theme.GAP)
         self.card = DeviceCard(reading, mouse, mice)
         self._box.addWidget(self.card)
-        self._adopt(self.card)
+        # Below the card, not in it: a rescan swaps the card, and the row may have a dialog open.
+        self.profile_row = ProfileRow(mouse, mice) if mouse is not None else None
+        if self.profile_row is not None:
+            self._box.addWidget(self.profile_row)
         self.tabs = None
         if mouse is not None:
             self.tabs = build_mouse_settings(mouse, mice)
             self.tabs.setEnabled(mouse.answering)
+            # a profile created, renamed, duplicated or deleted: the stages follow at once
+            self.profile_row.changed.connect(lambda _uid: self.tabs._refresh())
         elif headset is not None or sound_state is not None:
             self.tabs = build_headset_settings(headset, headsets, sound_state, sound)
         if self.tabs is not None:
@@ -184,25 +185,17 @@ class DeviceColumn(QWidget):
             self._box.addWidget(panel)
         self._box.addStretch(1)  # a short column (card only) stays at the top; the card keeps its height
 
-    def _adopt(self, card: "DeviceCard") -> None:
-        if card.profile_row is not None:  # a profile created, renamed, duplicated or deleted: the stages follow
-            card.profile_row.changed.connect(lambda _uid: self.tabs._refresh())
-
     def set_reading(self, reading: Reading, mouse: MouseState | None, headset: HeadsetState | None = None) -> None:
         """New values from a rescan: swap only the card, so the tabs keep their state and focus."""
         if mouse is not None or headset is not None:
             self.tabs.show_state(mouse or headset)
         if reading == self.reading:
             return
-        had_focus = self.card.isAncestorOf(QApplication.focusWidget())
         card = DeviceCard(reading, mouse, self.mice)
         self._box.replaceWidget(self.card, card)
         self.card.setParent(None)  # out of the tree now, so lookups and the focus chain never see it
         self.card.deleteLater()
         self.card, self.reading = card, reading
-        self._adopt(card)
-        if had_focus and card.profile_row is not None:
-            card.profile_row.combo.setFocus()
 
 
 def state_page(label: QLabel) -> QWidget:
@@ -485,8 +478,12 @@ class MainWindow(QMainWindow):
                 if w.focusPolicy() & Qt.FocusPolicy.TabFocus and w.focusProxy() is None:  # Qt skips proxies
                     chain.append(w)
                 w = w.nextInFocusChain()
-        for part in (p for c in self._columns for p in (c.card, c.tabs) if p is not None):
-            walk(part)
+        for c in self._columns:
+            walk(c.card)
+            if c.profile_row is not None:  # named: the row's own chain does not start at the row
+                chain += [c.profile_row.combo, c.profile_row.menu_button]
+            if c.tabs is not None:
+                walk(c.tabs)
         chain.append(self.refresh_button)
         if self.sound_page is not None:
             walk(self.sound_page)
