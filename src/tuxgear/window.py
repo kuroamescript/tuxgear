@@ -4,7 +4,7 @@ from dataclasses import replace
 
 from PyQt6.QtCore import QEvent, QSize, Qt
 from PyQt6.QtGui import QFont, QIcon
-from PyQt6.QtWidgets import (QAbstractSlider, QApplication, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel,
+from PyQt6.QtWidgets import (QAbstractSlider, QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel,
                              QListWidget, QListWidgetItem, QMainWindow, QPushButton, QScrollArea, QSizePolicy,
                              QStackedWidget, QVBoxLayout, QWidget)
 
@@ -16,12 +16,12 @@ from tuxgear.i18n import tr
 from tuxgear.model import Reading
 from tuxgear.mouse_service import MouseState
 from tuxgear.mouse_tabs import build_mouse_settings
-from tuxgear.pages import ProfilesPage, SettingsPage, store_problem
+from tuxgear.pages import ProfileRow, SettingsPage, store_problem
 from tuxgear.service import ScanService
 from tuxgear.sound_page import SoundPage
 from tuxgear.sound_tab import outputs
 from tuxgear.tray import status_label, tier_label, battery_text
-from tuxgear.widgets import control, new_form, theme_icon, tone, wheel_needs_focus, wrapping_label
+from tuxgear.widgets import control, new_form, theme_icon, tone, wrapping_label
 
 LOADING, EMPTY, ERROR, OVERVIEW = range(4)
 AUDIO_ROW = 1  # the sidebar entry of the Audio page, right after Overview
@@ -117,49 +117,16 @@ class DeviceCard(QFrame):
         info.addStretch()
         top.addLayout(info, 1)
         outer.addLayout(top)
-        self.profile_box = None
+        self.profile_row = None
         if mouse is not None and not mouse.answering:
             outer.addWidget(tone(wrapping_label(tr("The mouse does not answer. Switch it on or move it.")), "warn"))
         if mouse is not None:
-            self.profile_box = wheel_needs_focus(control(QComboBox(), tr("Profile")))
-            self.profile_box.setEnabled(mouse.answering)
-            self.profile_box.activated.connect(self._activate)
-            row = QHBoxLayout()
-            label = QLabel(tr("Profile"))
-            label.setBuddy(self.profile_box)
-            row.addWidget(label)
-            row.addWidget(self.profile_box, 2)
-            row.addStretch(1)  # a combo as wide as the card reads like a text field
-            outer.addLayout(row)
-            self._fill_profiles()
-            mice.changed.connect(self._changed)
-            mice.problem.connect(self._changed)  # a refused switch: back to the profile the store holds
+            self.profile_row = ProfileRow(mouse, mice)
+            outer.addWidget(self.profile_row)
         outer.addStretch()  # a card stretched to its neighbour's height keeps its content at the top
 
     def title(self) -> str:
         return self.name.text()
-
-    def _fill_profiles(self) -> None:
-        # "Mouse profile" first: it is always there and is the way back to the mouse's own settings
-        store = self.mice.store
-        active = store.active(self.uid)
-        self.profile_box.blockSignals(True)
-        self.profile_box.clear()
-        self.profile_box.addItem(tr("Mouse profile"), None)
-        for p in store.profiles(self.uid):
-            self.profile_box.addItem(p.name, p.name)
-        self.profile_box.setCurrentIndex(max(0, self.profile_box.findData(active.name)) if active else 0)
-        self.profile_box.blockSignals(False)
-
-    def _changed(self, state: MouseState | str, *_) -> None:
-        uid = state if isinstance(state, str) else state.ref.unit_id  # problem passes (unit id, text)
-        if uid == self.uid:
-            self._fill_profiles()
-
-    def _activate(self, index: int) -> None:
-        name, active = self.profile_box.itemData(index), self.mice.store.active(self.uid)
-        if name != (active.name if active else None):  # `activated` fires on a re-pick too
-            self.mice.activate(self.uid, name)
 
     def _battery_row(self) -> QHBoxLayout:
         battery = self.reading.battery
@@ -201,6 +168,7 @@ class DeviceColumn(QWidget):
         self._box.setSpacing(theme.GAP)
         self.card = DeviceCard(reading, mouse, mice)
         self._box.addWidget(self.card)
+        self._adopt(self.card)
         self.tabs = None
         if mouse is not None:
             self.tabs = build_mouse_settings(mouse, mice)
@@ -216,6 +184,10 @@ class DeviceColumn(QWidget):
             self._box.addWidget(panel)
         self._box.addStretch(1)  # a short column (card only) stays at the top; the card keeps its height
 
+    def _adopt(self, card: "DeviceCard") -> None:
+        if card.profile_row is not None:  # a profile created, renamed, duplicated or deleted: the stages follow
+            card.profile_row.changed.connect(lambda _uid: self.tabs._refresh())
+
     def set_reading(self, reading: Reading, mouse: MouseState | None, headset: HeadsetState | None = None) -> None:
         """New values from a rescan: swap only the card, so the tabs keep their state and focus."""
         if mouse is not None or headset is not None:
@@ -228,8 +200,9 @@ class DeviceColumn(QWidget):
         self.card.setParent(None)  # out of the tree now, so lookups and the focus chain never see it
         self.card.deleteLater()
         self.card, self.reading = card, reading
-        if had_focus and card.profile_box is not None:
-            card.profile_box.setFocus()
+        self._adopt(card)
+        if had_focus and card.profile_row is not None:
+            card.profile_row.combo.setFocus()
 
 
 def state_page(label: QLabel) -> QWidget:
@@ -315,8 +288,6 @@ class MainWindow(QMainWindow):
         outer.addWidget(self.pages, 1)
         outer.addLayout(bottom)
 
-        self.profiles_page = ProfilesPage(mice.store, mice)
-        self.profiles_page.profiles_changed.connect(self._profiles_changed)
         self.settings_page = SettingsPage(service, mice, mice.store)
         self.sound_page = SoundPage(sound) if sound is not None else None
         # scrolls: at the smallest window size its groups do not fit
@@ -334,8 +305,6 @@ class MainWindow(QMainWindow):
                  overview_section),
                 (tr("Audio"), "audio-volume-high",
                  tr("Surround profiles of the A50 X and programs that keep their output."), audio_section),
-                (tr("Profiles"), "bookmarks", tr("Saved DPI stages, lift-off and button settings for each mouse."),
-                 self.profiles_page),
                 (tr("Settings"), "configure", tr("Driver options and when profiles are applied."),
                  self.settings_page)):
             if page is not None:
@@ -468,14 +437,6 @@ class MainWindow(QMainWindow):
         s = self._sound_state
         return outputs(s) if s is not None and s.available else None
 
-    def _profiles_changed(self, uid: str) -> None:
-        # The Profiles page changed the store directly: the card's list and the tabs' stages follow at once.
-        for column in self._columns:
-            if column.unit_id == uid:
-                column.card._fill_profiles()
-                if column.tabs is not None:
-                    column.tabs._refresh()
-
     def _note(self, kind: str, text: str) -> None:
         self._mouse_notes[kind] = text
         lines = [t for t in self._mouse_notes.values() if t]
@@ -529,7 +490,6 @@ class MainWindow(QMainWindow):
         chain.append(self.refresh_button)
         if self.sound_page is not None:
             walk(self.sound_page)
-        walk(self.profiles_page)
         walk(self.settings_page)
         for a, b in zip(chain, chain[1:]):
             QWidget.setTabOrder(a, b)

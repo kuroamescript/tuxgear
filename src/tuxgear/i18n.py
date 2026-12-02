@@ -68,12 +68,14 @@ STRINGS: dict[str, str] = {
         "Die Maus hat einen Wert gesendet, den TuxGear nicht verwenden kann ({error}).",
     "Pages": "Bereiche",
     "Overview": "Übersicht",
-    "Profiles": "Profile",
     "Settings": "Einstellungen",
     "Connected": "Verbunden",
     "The mouse does not answer. Switch it on or move it.":
         "Die Maus antwortet nicht. Einschalten oder näher an den Empfänger bringen.",
     "Profile": "Profil",
+    "Profile actions": "Profilaktionen",
+    "Saved as \"{name}\". Pick it under Profile to use it.":
+        "Als „{name}“ gespeichert. Unter Profil auswählen, um es zu benutzen.",
     "Mouse profile": "Profil der Maus",
     "DPI": "DPI",
     "Add stage": "Stufe hinzufügen",
@@ -91,14 +93,10 @@ STRINGS: dict[str, str] = {
     "Actuation point": "Auslösepunkt",
     "Rapid trigger": "Rapid Trigger",
     "Haptics": "Haptik",
-    "Mouse": "Maus",
-    "Profiles of {mouse}": "Profile für {mouse}",
-    "{name} (active)": "{name} (aktiv)",
     "New profile": "Neues Profil",
     "Rename": "Umbenennen",
     "Duplicate": "Duplizieren",
     "Delete": "Löschen",
-    "Activate": "Aktivieren",
     "Name": "Name",
     "Rename profile": "Profil umbenennen",
     "Delete profile": "Profil löschen",
@@ -111,7 +109,6 @@ STRINGS: dict[str, str] = {
     "Nothing was changed: the profile was removed meanwhile or the name is taken.":
         "Es wurde nichts geändert: Das Profil wurde inzwischen entfernt oder der Name ist vergeben.",
     "There is already a profile \"{name}\".": "Es gibt schon ein Profil „{name}“.",
-    "No configurable mouse found.": "Keine einstellbare Maus gefunden.",
     "Apply the profile when the mouse connects": "Profil beim Verbinden anwenden",
     "Profiles cannot be saved: {error}. TuxGear does not change this file. Fix or remove it, then restart "
     "TuxGear.": "Profile können nicht gespeichert werden: {error}. TuxGear ändert diese Datei nicht. "
@@ -207,8 +204,6 @@ STRINGS: dict[str, str] = {
         "Akku, Status und Einstellungen jedes verbundenen Geräts.",
     "Surround profiles of the A50 X and programs that keep their output.":
         "Raumklang-Profile der A50 X und Programme, die ihre Ausgabe behalten.",
-    "Saved DPI stages, lift-off and button settings for each mouse.":
-        "Gespeicherte DPI-Stufen, Lift-off und Tastenwerte für jede Maus.",
     "Driver options and when profiles are applied.": "Treiber-Optionen und wann Profile angewendet werden.",
 }
 

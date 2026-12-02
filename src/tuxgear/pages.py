@@ -1,20 +1,19 @@
-"""Profiles and Settings pages of the main window."""
+"""The profile row of a mouse's page and the Settings page of the main window."""
 import os
 from pathlib import Path
 
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtGui import QIcon
-from PyQt6.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QInputDialog, QLabel, QListWidget, QListWidgetItem,
-                             QMessageBox, QPushButton, QStyle, QVBoxLayout, QWidget)
+from PyQt6.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QInputDialog, QLabel, QMenu, QMessageBox,
+                             QPushButton, QStyle, QToolButton, QVBoxLayout, QWidget)
 
 from tuxgear.i18n import tr
 from tuxgear.profiles import Profile, ProfileStoreError, store_problem
-from tuxgear.widgets import control, tone, value_label, wrapping_label
+from tuxgear.widgets import control, tone, value_label, wheel_needs_focus, wrapping_label
 
 PROC = Path("/proc")
 RULE_DIRS = (Path("/etc/udev/rules.d"), Path("/usr/lib/udev/rules.d"))
 RULES = ("70-tuxgear.rules", "42-logitech-unify-permissions.rules")  # TuxGear's own, Solaar's
-NAME = Qt.ItemDataRole.UserRole  # profile name of a list entry; None is "Mouse profile"
 STORE_ERRORS = (ProfileStoreError, ValueError)
 
 
@@ -51,158 +50,101 @@ def action_button(icon: str, text: str, slot) -> QPushButton:
     return button
 
 
-class ProfilesPage(QWidget):
-    """The saved profiles of one mouse. "Mouse profile" is listed first and can only be activated."""
-    profiles_changed = pyqtSignal(str)  # unit id, after any change to its profiles or the active one
+class ProfileRow(QWidget):
+    """The profile of one mouse: a combo that activates what is picked, and a menu to manage the saved profiles.
+    "Mouse profile" comes first; it cannot be renamed or deleted. The menu acts on the profile shown."""
+    changed = pyqtSignal(str)  # unit id, after a profile was created, renamed, duplicated or deleted
 
-    def __init__(self, store, mice) -> None:
+    def __init__(self, state, mice) -> None:
         super().__init__()
-        self.store, self.mice = store, mice
-        self.uid: str | None = None
-        self._states = {}  # unit id -> MouseState, in discovery order
-        box = page_layout(self)
-        self.store_error = tone(value_label(), "error")  # stays: it is why the buttons are off while unreadable
-        self.store_error.hide()
-        self.status = wrapping_label(tr("Reading devices …"))  # also the empty state and a failed discovery
-        self.message = tone(value_label(), "error")  # the last refused action or problem line for this mouse
-        self.message.hide()
-        box.addWidget(self.store_error)
-        box.addWidget(self.status)
-        box.addWidget(self.message)
-
-        self.body = QWidget()
-        body = QVBoxLayout(self.body)
-        body.setContentsMargins(0, 0, 0, 0)
-        self.mouse_row = QWidget()  # only with two or more mice; with one, the list label names it
-        row = QHBoxLayout(self.mouse_row)
-        row.setContentsMargins(0, 0, 0, 0)
-        self.mouse_box = control(QComboBox(), tr("Mouse"))
-        self.mouse_box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)  # names arrive later
-        self.mouse_box.currentIndexChanged.connect(self._mouse_picked)
-        label = QLabel(tr("Mouse"))
-        label.setBuddy(self.mouse_box)
+        self.mice, self.store = mice, mice.store
+        self.uid, self._name = state.ref.unit_id, state.ref.name
+        self._state = state  # None while the mouse is gone
+        box = QVBoxLayout(self)
+        box.setContentsMargins(0, 0, 0, 0)
+        row = QHBoxLayout()
+        self.combo = wheel_needs_focus(control(QComboBox(), tr("Profile")))
+        self.combo.activated.connect(self._activate)
+        self.combo.currentIndexChanged.connect(self._update_actions)
+        label = QLabel(tr("Profile"))
+        label.setBuddy(self.combo)
+        self.menu_button = control(QToolButton(), tr("Profile actions"))
+        self.menu_button.setText("⋯")
+        self.menu_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        menu = QMenu(self.menu_button)
+        self.menu_button.setMenu(menu)
+        self.actions = {key: menu.addAction(text, slot) for key, text, slot in (
+            ("new", tr("New profile"), self._new), ("rename", tr("Rename"), self._rename),
+            ("duplicate", tr("Duplicate"), self._duplicate), ("delete", tr("Delete"), self._delete))}
         row.addWidget(label)
-        row.addWidget(self.mouse_box)
-        row.addStretch()  # a combo as wide as the page reads like a text field
-        body.addWidget(self.mouse_row)
-        self.list_label = QLabel()
-        body.addWidget(self.list_label)
-        lists = QHBoxLayout()
-        self.list = control(QListWidget(), tr("Profiles"))
-        self.list.viewport().setCursor(Qt.CursorShape.PointingHandCursor)
-        self.list_label.setBuddy(self.list)
-        self.list.currentItemChanged.connect(self._update_buttons)
-        lists.addWidget(self.list, 1)
-        buttons = QVBoxLayout()
-        self.new_button = action_button("document-new", tr("New profile"), self._new)
-        self.rename_button = action_button("edit-rename", tr("Rename"), self._rename)
-        self.duplicate_button = action_button("edit-copy", tr("Duplicate"), self._duplicate)
-        self.delete_button = action_button("edit-delete", tr("Delete"), self._delete)
-        self.activate_button = action_button("dialog-ok-apply", tr("Activate"), self._activate)
-        self.buttons = (self.new_button, self.rename_button, self.duplicate_button, self.delete_button,
-                        self.activate_button)
-        for b in self.buttons:
-            buttons.addWidget(b)
-        buttons.addStretch()
-        lists.addLayout(buttons)
-        body.addLayout(lists, 1)
-        box.addWidget(self.body, 1)
-        self.body.hide()
-        box.addStretch()
-
+        row.addWidget(self.combo, 2)
+        row.addWidget(self.menu_button)
+        row.addStretch(1)  # a combo as wide as the card reads like a text field
+        box.addLayout(row)
+        self.message = wrapping_label()  # the last refused action or the store's problem; a confirmation after New
+        self.message.hide()
+        box.addWidget(self.message)
+        self.set_state(state)
+        self.refill()
         mice.mice.connect(self._show_mice)
         mice.changed.connect(self._mouse_changed)
         mice.problem.connect(self._problem)
-        mice.discover_failed.connect(self._discover_failed)
         mice.store_error.connect(self._store_failed)
+
+    def set_state(self, state) -> None:
+        self._state = state
+        if state is not None:
+            self.combo.setEnabled(state.answering)
+        self._update_actions()
+
+    def refill(self) -> None:
+        # "Mouse profile" first: it is always there and is the way back to the mouse's own settings
+        active = self.store.active(self.uid)
+        self.combo.blockSignals(True)
+        self.combo.clear()
+        self.combo.addItem(tr("Mouse profile"), None)
+        for p in self.store.profiles(self.uid):
+            self.combo.addItem(p.name, p.name)
+        self.combo.setCurrentIndex(max(0, self.combo.findData(active.name)) if active else 0)
+        self.combo.blockSignals(False)
+        self._update_actions()
+
+    def _update_actions(self) -> None:
+        writable = not self.store.broken and self._state is not None
+        saved = writable and self.combo.currentData() is not None
+        self.actions["new"].setEnabled(writable)
+        for key in ("rename", "duplicate", "delete"):
+            self.actions[key].setEnabled(saved)
 
     # --- mice -----------------------------------------------------------------------------------
 
     def _show_mice(self, states) -> None:
-        self._states = {s.ref.unit_id: s for s in states}
-        self.mouse_box.blockSignals(True)
-        self.mouse_box.clear()
-        for s in states:
-            self.mouse_box.addItem(s.ref.name, s.ref.unit_id)
-        self.mouse_box.setCurrentIndex(max(0, self.mouse_box.findData(self.uid)))
-        self.mouse_box.blockSignals(False)
-        self.mouse_row.setVisible(len(states) > 1)
-        self.status.setText(tr("No configurable mouse found."))
-        self.status.setVisible(not states)
-        self.body.setVisible(bool(states))
-        self._mouse_picked()
-
-    def _mouse_picked(self) -> None:
-        uid = self.mouse_box.currentData()
-        if uid != self.uid:
-            self.message.hide()  # it was about the other mouse
-        self.uid = uid
-        self.list_label.setText(tr("Profiles of {mouse}").format(mouse=self.mouse_box.currentText()))
-        self._fill(self._active())
+        self.set_state(next((s for s in states if s.ref.unit_id == self.uid), None))
 
     def _mouse_changed(self, state) -> None:
-        uid = state.ref.unit_id
-        if uid in self._states:
-            self._states[uid] = state  # writable may have changed
+        if state.ref.unit_id == self.uid:
+            self.set_state(state)
+            self.refill()
+
+    def _problem(self, uid: str, *_) -> None:
         if uid == self.uid:
-            self._fill()  # the overview card may have switched the profile
+            self.refill()  # a refused switch: back to the profile the store holds
 
-    def _problem(self, uid: str, text: str) -> None:
-        if uid == self.uid:
-            self._say(text)
-            self._fill()
+    def _activate(self, index: int) -> None:
+        name, active = self.combo.itemData(index), self.store.active(self.uid)
+        if name != (active.name if active else None):  # `activated` fires on a re-pick too
+            self.mice.activate(self.uid, name)
 
-    def _discover_failed(self, text: str) -> None:
-        if not self._states:
-            self.status.setText(text)
-
-    # --- list -----------------------------------------------------------------------------------
-
-    def _active(self) -> str | None:
-        active = self.store.active(self.uid) if self.uid else None
-        return active.name if active else None
-
-    def _selected(self) -> str | None:
-        item = self.list.currentItem()
-        return item.data(NAME) if item else None
-
-    def _fill(self, keep=...) -> None:
-        """Rebuild the list; select `keep`, else the entry selected before, else the active one."""
-        if keep is ...:
-            keep = self._selected() if self.list.currentItem() else self._active()
-        active = self._active()
-        names = [None] + [p.name for p in self.store.profiles(self.uid)] if self.uid else []
-        self.list.blockSignals(True)
-        self.list.clear()
-        for name in names:
-            text = tr("Mouse profile") if name is None else name
-            item = QListWidgetItem(tr("{name} (active)").format(name=text) if name == active else text)
-            item.setData(NAME, name)
-            self.list.addItem(item)
-        if names:
-            self.list.setCurrentRow(names.index(keep) if keep in names else names.index(active))
-        self.list.blockSignals(False)
-        self._update_buttons()
-
-    def _update_buttons(self) -> None:
-        state = self._states.get(self.uid)
-        name, picked = self._selected(), self.list.currentItem() is not None
-        saved = picked and name is not None
-        writable = not self.store.broken
-        self.new_button.setEnabled(writable and state is not None)
-        for b in (self.rename_button, self.duplicate_button, self.delete_button):
-            b.setEnabled(writable and saved)
-        # "Mouse profile" is the way back and always works; a saved one needs write access to the mouse
-        can_apply = name is None or (writable and state is not None and state.writable and state.answering)
-        self.activate_button.setEnabled(picked and name != self._active() and can_apply)
-
-    def _say(self, text: str) -> None:
+    def _say(self, text: str, kind: str = "error") -> None:
+        tone(self.message, kind)
+        self.message.style().unpolish(self.message)  # the stylesheet colours by the tone property
+        self.message.style().polish(self.message)
         self.message.setText(text)
         self.message.show()
 
     def _store_failed(self, text: str) -> None:
-        self.store_error.setText(store_problem(text, unreadable=self.store.broken))
-        self.store_error.show()
+        self._say(store_problem(text, unreadable=self.store.broken))
+        self._update_actions()
 
     def _failed(self, e: Exception) -> None:
         if isinstance(e, ProfileStoreError):
@@ -210,26 +152,24 @@ class ProfilesPage(QWidget):
         else:  # the store refused the change (e.g. the profile was deleted meanwhile); its text is English
             self._say(tr("Nothing was changed: the profile was removed meanwhile or the name is taken."))
 
-    def _done(self, uid: str, keep: str | None) -> None:
-        if uid == self.uid:
-            self._fill(keep)
-        self.profiles_changed.emit(uid)
+    def _done(self) -> None:
+        self.refill()
+        self.changed.emit(self.uid)
 
     # --- actions --------------------------------------------------------------------------------
     # A dialog runs its own event loop: a scan may drop the mouse meanwhile, so the unit id is taken before
     # the dialog opens and checked again after it closes.
 
-    def _still_there(self, uid: str, mouse: str) -> bool:
-        if uid in self._states:
+    def _still_there(self) -> bool:
+        if self._state is not None:
             return True
-        self._say(tr("{mouse} was disconnected meanwhile. Nothing was changed.").format(mouse=mouse))
+        self._say(tr("{mouse} was disconnected meanwhile. Nothing was changed.").format(mouse=self._name))
         return False
 
-    def _ask_name(self, title: str, uid: str, old: str | None = None) -> str | None:
+    def _ask_name(self, title: str, old: str | None = None) -> str | None:
         """The name typed in the dialog, or None after Cancel or a name that cannot be used."""
-        mouse = self._states[uid].ref.name
         text, ok = QInputDialog.getText(self, title, tr("Name"), text=old or "")
-        if not ok or not self._still_there(uid, mouse):
+        if not ok or not self._still_there():
             return None
         name = text.strip()
         if not name:
@@ -238,72 +178,67 @@ class ProfilesPage(QWidget):
         if name.casefold() in {n.casefold() for n in ("Mouse profile", tr("Mouse profile", "de"))}:
             self._say(tr("The name \"{name}\" is reserved for the mouse's own settings.").format(name=name))
             return None
-        if name != old and any(p.name == name for p in self.store.profiles(uid)):
+        if name != old and any(p.name == name for p in self.store.profiles(self.uid)):
             self._say(tr('There is already a profile "{name}".').format(name=name))
             return None
         return name
 
     def _new(self) -> None:
         self.message.hide()
-        uid = self.uid
-        name = self._ask_name(tr("New profile"), uid)
+        name = self._ask_name(tr("New profile"))
         if name is None:
             return
-        s = self._states[uid]  # the mouse's current confirmed values; creating does not activate
+        s = self._state  # the mouse's current confirmed values; creating does not activate
         try:
-            self.store.put(uid, Profile(name, (s.dpi,), 0, s.rate_hz, s.lod, s.analog))
+            self.store.put(self.uid, Profile(name, (s.dpi,), 0, s.rate_hz, s.lod, s.analog))
         except STORE_ERRORS as e:
             self._failed(e)
             return
-        self._done(uid, name)
+        self._done()
+        self._say(tr('Saved as "{name}". Pick it under Profile to use it.').format(name=name), "muted")
 
     def _rename(self) -> None:
         self.message.hide()
-        uid, old = self.uid, self._selected()
-        name = self._ask_name(tr("Rename profile"), uid, old)
+        old = self.combo.currentData()
+        name = self._ask_name(tr("Rename profile"), old)
         if name is None or name == old:
             return
         try:
-            self.store.rename(uid, old, name)  # an active profile stays active under its new name
+            self.store.rename(self.uid, old, name)  # an active profile stays active under its new name
         except STORE_ERRORS as e:
             self._failed(e)
             return
-        self._done(uid, name)
+        self._done()
 
     def _duplicate(self) -> None:
         self.message.hide()
         try:
-            copy = self.store.duplicate(self.uid, self._selected())
+            self.store.duplicate(self.uid, self.combo.currentData())
         except STORE_ERRORS as e:
             self._failed(e)
             return
-        self._done(self.uid, copy.name)
+        self._done()
 
     def _delete(self) -> None:
         self.message.hide()
-        uid, name = self.uid, self._selected()
-        mouse, active = self._states[uid].ref.name, name == self._active()
+        name = self.combo.currentData()
+        active = self.store.active(self.uid)
+        active = active is not None and active.name == name
         question = (tr('Delete the active profile "{name}"? The mouse goes back to its own settings '
                        '(Mouse profile).') if active else tr('Delete the profile "{name}"?')).format(name=name)
         yes, no = QMessageBox.StandardButton.Yes, QMessageBox.StandardButton.No
         if QMessageBox.question(self, tr("Delete profile"), question, yes | no, no) != yes:
             return
-        if not self._still_there(uid, mouse):
+        if not self._still_there():
             return
         try:
-            self.store.delete(uid, name)  # an active profile hands over to "Mouse profile"
+            self.store.delete(self.uid, name)  # an active profile hands over to "Mouse profile"
         except STORE_ERRORS as e:
             self._failed(e)
             return
         if active:
-            self.mice.activate(uid, None)  # the mouse itself returns to its own profile too
-        self._done(uid, self._active())
-
-    def _activate(self) -> None:
-        self.message.hide()
-        name = self._selected()
-        self.mice.activate(self.uid, name)  # saves the choice at once; refusals come back as problem lines
-        self._done(self.uid, name)
+            self.mice.activate(self.uid, None)  # the mouse itself returns to its own profile too
+        self._done()
 
 
 class SettingsPage(QWidget):

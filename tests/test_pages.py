@@ -8,8 +8,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 try:
     from PyQt6.QtCore import Qt, QThreadPool
-    from PyQt6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QLabel, QListWidget,
-                                 QMessageBox)
+    from PyQt6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QLabel, QMessageBox)
     from tuxgear import pages, service, tray
     from tests.test_mouse_tabs import FakeMice, make_store, state
 except ImportError:
@@ -34,7 +33,7 @@ if pages:
 
 
 @unittest.skipIf(pages is None, "PyQt6 not installed")
-class ProfilesPageTest(unittest.TestCase):
+class ProfileRowTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
@@ -49,128 +48,143 @@ class ProfilesPageTest(unittest.TestCase):
         else:
             os.environ["LC_ALL"] = self._lang
 
-    def make(self, *states, names=("Game",), active=None):
+    def make(self, mouse=None, names=("Game",), active=None):
         store = make_store(self)
         for name in names:
             store.put(UID, profile(name=name))
         if active:
             store.set_active(UID, active)
         mice = PageMice(store)
-        page = pages.ProfilesPage(store, mice)
-        self.addCleanup(page.deleteLater)
+        row = pages.ProfileRow(mouse or state(), mice)
+        self.addCleanup(row.deleteLater)
         self.changed = []
-        page.profiles_changed.connect(self.changed.append)
-        page.show()
-        if states:
-            mice.mice.emit(list(states))
-        return page, mice, store
+        row.changed.connect(self.changed.append)
+        row.show()
+        return row, mice, store
 
-    def texts(self, page):
-        return [page.list.item(i).text() for i in range(page.list.count())]
+    def texts(self, row):
+        return [row.combo.itemText(i) for i in range(row.combo.count())]
 
-    def select(self, page, text):
-        page.list.setCurrentRow(self.texts(page).index(text))
+    def pick(self, row, text):
+        row.combo.setCurrentIndex(self.texts(row).index(text))
 
-    def enabled(self, page):
-        return {b.text(): b.isEnabled() for b in page.buttons}
+    def enabled(self, row):
+        return {k: a.isEnabled() for k, a in row.actions.items()}
 
-    def test_mouse_profile_entry_cannot_be_deleted_or_renamed(self):
-        page, _, _ = self.make(state())
-        self.assertEqual(self.texts(page), ["Mouse profile (active)", "Game"])
-        self.select(page, "Mouse profile (active)")
-        self.assertEqual(self.enabled(page), {"New profile": True, "Rename": False, "Duplicate": False,
-                                              "Delete": False, "Activate": False})
-        self.select(page, "Game")
-        self.assertEqual(self.enabled(page), {"New profile": True, "Rename": True, "Duplicate": True,
-                                              "Delete": True, "Activate": True})
+    def test_combo_lists_mouse_profile_first_and_shows_the_active_one(self):
+        row, _, _ = self.make(names=("Game", "Work"), active="Work")
+        self.assertEqual(self.texts(row), ["Mouse profile", "Game", "Work"])
+        self.assertEqual(row.combo.currentText(), "Work")
+        self.assertEqual(row.combo.accessibleName(), "Profile")
+        self.assertEqual(row.menu_button.text(), "⋯")
+        self.assertEqual(row.menu_button.accessibleName(), "Profile actions")
+        self.assertEqual(row.menu_button.cursor().shape(), Qt.CursorShape.PointingHandCursor)
+        self.assertEqual([a.text() for a in row.actions.values()], ["New profile", "Rename", "Duplicate", "Delete"])
+        self.assertFalse(row.message.isVisible())
 
-    def test_new_rename_duplicate_delete_update_list_and_store(self):
-        page, mice, store = self.make(state(dpi=1200, lod=1, rate_hz=500))
+    def test_menu_disabled_for_mouse_profile(self):
+        # was: test_mouse_profile_entry_cannot_be_deleted_or_renamed
+        row, _, _ = self.make()
+        self.assertEqual(self.enabled(row), {"new": True, "rename": False, "duplicate": False, "delete": False})
+        self.pick(row, "Game")
+        self.assertEqual(self.enabled(row), {"new": True, "rename": True, "duplicate": True, "delete": True})
+        self.pick(row, "Mouse profile")
+        self.assertEqual(self.enabled(row), {"new": True, "rename": False, "duplicate": False, "delete": False})
+
+    def test_new_saves_without_activating(self):
+        row, mice, store = self.make(state(dpi=1200, lod=1, rate_hz=500))
         with mock.patch.object(pages.QInputDialog, "getText", return_value=("  Night ", True)):
-            page.new_button.click()
+            row.actions["new"].trigger()
         night = next(p for p in store.profiles(UID) if p.name == "Night")
         self.assertEqual((night.dpi_stages, night.active_stage, night.lod, night.rate_hz, night.analog),
                          ((1200,), 0, 1, 500, state().analog))
-        self.assertIsNone(store.active(UID))  # creating does not activate
-        self.assertIn("Night", self.texts(page))
-        self.assertEqual(page.list.currentItem().text(), "Night")
-        page.duplicate_button.click()
-        self.assertIn("Night 2", [p.name for p in store.profiles(UID)])
-        self.assertEqual(page.list.currentItem().text(), "Night 2")
+        self.assertIsNone(store.active(UID))
+        self.assertEqual(mice.calls, [])
+        self.assertEqual(row.combo.currentText(), "Mouse profile")  # not switched
+        self.assertIn("Night", self.texts(row))
+        self.assertTrue(row.message.isVisible())
+        self.assertEqual(row.message.text(), 'Saved as "Night". Pick it under Profile to use it.')
+        self.assertEqual(self.changed, [UID])
+        os.environ["LC_ALL"] = "de_DE.UTF-8"
+        with mock.patch.object(pages.QInputDialog, "getText", return_value=("Tag", True)):
+            row.actions["new"].trigger()
+        self.assertEqual(row.message.text(), "Als „Tag“ gespeichert. Unter Profil auswählen, um es zu benutzen.")
+
+    def test_new_rename_duplicate_delete_update_combo_and_store(self):
+        row, mice, store = self.make(names=("Game",), active="Game")
+        with mock.patch.object(pages.QInputDialog, "getText", return_value=("Night", True)):
+            row.actions["new"].trigger()
+        self.assertEqual(self.texts(row), ["Mouse profile", "Game", "Night"])
+        row.actions["duplicate"].trigger()  # acts on the profile shown: Game
+        self.assertEqual([p.name for p in store.profiles(UID)], ["Game", "Night", "Game 2"])
         with mock.patch.object(pages.QInputDialog, "getText", return_value=("Calm", True)) as ask:
-            page.rename_button.click()
-        self.assertEqual(ask.call_args.kwargs.get("text"), "Night 2")  # the dialog starts with the old name
-        self.assertEqual([p.name for p in store.profiles(UID)], ["Game", "Night", "Calm"])
+            row.actions["rename"].trigger()
+        self.assertEqual(ask.call_args.kwargs.get("text"), "Game")  # the dialog starts with the old name
+        self.assertEqual([p.name for p in store.profiles(UID)], ["Calm", "Night", "Game 2"])
+        self.assertEqual(row.combo.currentText(), "Calm")  # an active profile stays active under its new name
         with mock.patch.object(pages.QMessageBox, "question", return_value=YES):
-            page.delete_button.click()
-        self.assertEqual([p.name for p in store.profiles(UID)], ["Game", "Night"])
-        self.assertEqual(self.texts(page), ["Mouse profile (active)", "Game", "Night"])
+            row.actions["delete"].trigger()
+        self.assertEqual([p.name for p in store.profiles(UID)], ["Night", "Game 2"])
         self.assertEqual(self.changed, [UID] * 4)
-        self.assertEqual(mice.calls, [])  # nothing of this touches the mouse
-        # a taken or empty name is a line on the page, never an exception or an overwrite
-        for answer, line in ((("Game", True), 'There is already a profile "Game".'),
+        self.assertEqual(mice.calls, [("activate", UID, None)])  # only deleting the active one touches the mouse
+        # a taken or empty name is a line on the row, never an exception or an overwrite
+        for answer, line in ((("Night", True), 'There is already a profile "Night".'),
                              (("  ", True), "The name must not be empty.")):
             with mock.patch.object(pages.QInputDialog, "getText", return_value=answer):
-                page.new_button.click()
-            self.assertTrue(page.message.isVisible())
-            self.assertEqual(page.message.text(), line)
-        self.assertEqual(store.profiles(UID)[0], profile(name="Game"))
+                row.actions["new"].trigger()
+            self.assertTrue(row.message.isVisible())
+            self.assertEqual(row.message.text(), line)
         with mock.patch.object(pages.QInputDialog, "getText", return_value=("Ignored", False)):
-            page.new_button.click()  # Cancel
+            row.actions["new"].trigger()  # Cancel
         self.assertEqual(len(store.profiles(UID)), 2)
         self.assertEqual(len(self.changed), 4)
 
     def test_mouse_profile_name_is_refused_in_both_languages(self):
-        page, _, store = self.make(state())
+        row, _, store = self.make(active="Game")
         for typed in ("Mouse profile", " mouse PROFILE ", "Profil der Maus", "profil der maus"):
             with mock.patch.object(pages.QInputDialog, "getText", return_value=(typed, True)):
-                page.new_button.click()
-            self.assertEqual(page.message.text(),
+                row.actions["new"].trigger()
+            self.assertEqual(row.message.text(),
                              f'The name "{typed.strip()}" is reserved for the mouse\'s own settings.')
-        self.select(page, "Game")
         with mock.patch.object(pages.QInputDialog, "getText", return_value=("Mouse profile", True)):
-            page.rename_button.click()
+            row.actions["rename"].trigger()
         self.assertEqual([p.name for p in store.profiles(UID)], ["Game"])
         os.environ["LC_ALL"] = "de_DE.UTF-8"
         with mock.patch.object(pages.QInputDialog, "getText", return_value=("Mouse profile", True)):
-            page.new_button.click()
-        self.assertEqual(page.message.text(),
+            row.actions["new"].trigger()
+        self.assertEqual(row.message.text(),
                          "Der Name „Mouse profile“ ist für die eigenen Einstellungen der Maus reserviert.")
 
     def test_a_refused_change_is_a_translated_line_not_the_raw_error(self):
-        page, _, store = self.make(state())
-        self.select(page, "Game")
+        row, _, store = self.make(active="Game")
         os.environ["LC_ALL"] = "de_DE.UTF-8"
         with mock.patch.object(store, "duplicate", side_effect=ValueError("no profile 'Game'")):
-            page.duplicate_button.click()
-        self.assertEqual(page.message.text(), "Es wurde nichts geändert: Das Profil wurde inzwischen entfernt "
-                                              "oder der Name ist vergeben.")
+            row.actions["duplicate"].trigger()
+        self.assertEqual(row.message.text(), "Es wurde nichts geändert: Das Profil wurde inzwischen entfernt "
+                                             "oder der Name ist vergeben.")
 
     def test_store_errors_show_cause_and_next_step(self):
-        page, mice, store = self.make(state())
-        self.select(page, "Game")
+        row, mice, store = self.make(active="Game")
         with mock.patch.object(store, "duplicate", side_effect=ProfileStoreError("/x/profiles.json: disk full")):
-            page.duplicate_button.click()
-        self.assertTrue(page.store_error.isVisible())
-        self.assertEqual(page.store_error.text(), "Profiles cannot be saved: /x/profiles.json: disk full. "
+            row.actions["duplicate"].trigger()
+        self.assertTrue(row.message.isVisible())
+        self.assertEqual(row.message.text(), "Profiles cannot be saved: /x/profiles.json: disk full. "
                          "TuxGear does not change this file. Fix or remove it, then restart TuxGear.")
-        mice.store_error.emit("/y/profiles.json: bad JSON")  # e.g. saving an Activate failed in MouseService
-        self.assertTrue(page.store_error.text().startswith("Profiles cannot be saved: /y/profiles.json: bad JSON."))
-        self.select(page, "Game")
-        page.activate_button.click()  # a new action clears action lines, not the store's problem
-        self.assertTrue(page.store_error.isVisible())
+        mice.store_error.emit("/y/profiles.json: bad JSON")  # e.g. saving an activation failed in MouseService
+        self.assertTrue(row.message.text().startswith("Profiles cannot be saved: /y/profiles.json: bad JSON."))
+        self.assertTrue(row.message.isVisible())
 
     def test_a_file_that_failed_to_load_cannot_be_read(self):
-        page, mice, store = self.make(state())
+        row, mice, store = self.make()
         store.path.write_text("[")
         with self.assertRaises(ProfileStoreError):
             store.load()
         mice.store_error.emit(f"{store.path}: bad JSON")  # the load error at start
-        self.assertEqual(page.store_error.text(), f"Profiles cannot be read: {store.path}: bad JSON. "
+        self.assertEqual(row.message.text(), f"Profiles cannot be read: {store.path}: bad JSON. "
                          "TuxGear does not change this file. Fix or remove it, then restart TuxGear.")
 
     def test_mouse_gone_while_a_dialog_is_open_changes_nothing(self):
-        page, mice, store = self.make(state(), names=("Game", "Work"))
+        row, mice, store = self.make(names=("Game", "Work"), active="Work")
         before = store.path.read_text()
 
         def vanish(answer):
@@ -179,120 +193,98 @@ class ProfilesPageTest(unittest.TestCase):
                 return answer
             return dialog
         gone = f"{REF.name} was disconnected meanwhile. Nothing was changed."
-        # Called directly, not via click(): an exception inside a Qt slot would abort the whole test run.
+        # Called directly, not via trigger(): an exception inside a Qt slot would abort the whole test run.
         with mock.patch.object(pages.QInputDialog, "getText", side_effect=vanish(("Night", True))):
-            page._new()
-        self.assertEqual(page.message.text(), gone)
-        self.assertTrue(page.message.isVisible())
-        for act, patch in ((page._rename, mock.patch.object(pages.QInputDialog, "getText",
-                                                            side_effect=vanish(("Calm", True)))),
-                           (page._delete, mock.patch.object(pages.QMessageBox, "question", side_effect=vanish(YES)))):
+            row._new()
+        self.assertEqual(row.message.text(), gone)
+        self.assertTrue(row.message.isVisible())
+        self.assertEqual(self.enabled(row), {"new": False, "rename": False, "duplicate": False, "delete": False})
+        for act, patch in ((row._rename, mock.patch.object(pages.QInputDialog, "getText",
+                                                           side_effect=vanish(("Calm", True)))),
+                           (row._delete, mock.patch.object(pages.QMessageBox, "question", side_effect=vanish(YES)))):
             mice.mice.emit([state()])
-            self.select(page, "Work")
             with patch:
                 act()
-            self.assertEqual(page.message.text(), gone)
+            self.assertEqual(row.message.text(), gone)
         self.assertEqual(store.path.read_text(), before)  # no profile changed, no entry for a missing mouse
         self.assertEqual((mice.calls, self.changed), ([], []))
 
-    def test_activate_calls_mice_activate(self):
-        page, mice, store = self.make(state(), names=("Game", "Work"), active="Game")
-        self.assertEqual(self.texts(page), ["Mouse profile", "Game (active)", "Work"])
-        self.assertEqual(page.list.currentItem().text(), "Game (active)")  # starts on the active one
-        self.assertFalse(page.activate_button.isEnabled())
-        self.select(page, "Work")
-        page.activate_button.click()
-        self.assertEqual(mice.calls, [("activate", UID, "Work")])
-        self.assertEqual(self.changed, [UID])
-        self.select(page, "Mouse profile")
-        page.activate_button.click()
-        self.assertEqual(mice.calls[-1], ("activate", UID, None))
-        # the overview card switched the profile: the list follows
-        store.set_active(UID, "Work")
+    def test_picking_activates_and_a_re_pick_sends_nothing(self):
+        # was: test_activate_calls_mice_activate (the page's Activate button is the combo now)
+        row, mice, store = self.make(names=("Game", "Work"), active="Work")
+        row.combo.activated.emit(row.combo.findText("Work"))
+        self.assertEqual(mice.calls, [])
+        row.combo.activated.emit(row.combo.findText("Game"))
+        row.combo.activated.emit(0)
+        self.assertEqual(mice.calls, [("activate", UID, "Game"), ("activate", UID, None)])
+        self.assertEqual(self.changed, [])
+        # another view switched the profile: the combo follows, and sends nothing
+        store.set_active(UID, "Game")
         mice.changed.emit(state())
-        self.assertEqual(self.texts(page), ["Mouse profile", "Game", "Work (active)"])
-        # without write access a saved profile cannot be activated; Mouse profile always can
-        page, mice, _ = self.make(state(writable=False), active="Game")
-        self.select(page, "Mouse profile")
-        self.assertTrue(page.activate_button.isEnabled())
-        self.select(page, "Game (active)")
-        self.assertFalse(page.activate_button.isEnabled())
+        self.assertEqual(row.combo.currentText(), "Game")
+        self.assertEqual(len(mice.calls), 2)
+        # a refused switch: back to the profile the store holds
+        row.combo.setCurrentIndex(0)
+        mice.problem.emit(UID, "Changing settings needs Experimental drivers for this mouse.")
+        self.assertEqual(row.combo.currentText(), "Game")
 
     def test_a_mouse_that_does_not_answer_keeps_its_profiles_editable(self):
-        page, mice, store = self.make(state(answering=False), names=("Game", "Work"), active="Game")
-        self.assertFalse(page.status.isVisible())
-        self.select(page, "Work")
-        self.assertEqual(self.enabled(page), {"New profile": True, "Rename": True, "Duplicate": True,
-                                              "Delete": True, "Activate": False})
-        self.select(page, "Mouse profile")
-        self.assertTrue(page.activate_button.isEnabled())  # the way back; MouseService reports no answer
+        row, mice, store = self.make(state(answering=False), names=("Game", "Work"), active="Game")
+        self.assertFalse(row.combo.isEnabled())
+        self.assertEqual(self.enabled(row), {"new": True, "rename": True, "duplicate": True, "delete": True})
         with mock.patch.object(pages.QInputDialog, "getText", return_value=("Night", True)):
-            page.new_button.click()
+            row.actions["new"].trigger()
         self.assertIn("Night", [p.name for p in store.profiles(UID)])
+        mice.changed.emit(state())  # answers again
+        self.assertTrue(row.combo.isEnabled())
 
     def test_delete_asks_first_and_names_profile(self):
-        page, mice, store = self.make(state(), names=("Game", "Work"), active="Game")
-        self.select(page, "Work")
+        row, mice, store = self.make(names=("Game", "Work"), active="Work")
         with mock.patch.object(pages.QMessageBox, "question", return_value=NO) as ask:
-            page.delete_button.click()
+            row.actions["delete"].trigger()
         self.assertIn('"Work"', ask.call_args.args[2])
         self.assertEqual(len(store.profiles(UID)), 2)
-        self.select(page, "Game (active)")
+        self.assertEqual(self.changed, [])
+
+    def test_delete_active_returns_to_mouse_profile(self):
+        row, mice, store = self.make(names=("Game", "Work"), active="Game")
         with mock.patch.object(pages.QMessageBox, "question", return_value=YES) as ask:
-            page.delete_button.click()
+            row.actions["delete"].trigger()
         text = ask.call_args.args[2]
         self.assertIn('"Game"', text)
         self.assertIn("Mouse profile", text)  # deleting the active one says where the mouse goes
         self.assertEqual([p.name for p in store.profiles(UID)], ["Work"])
         self.assertIsNone(store.active(UID))
         self.assertEqual(mice.calls, [("activate", UID, None)])  # the mouse really returns to its own profile
-        self.assertEqual(self.texts(page), ["Mouse profile (active)", "Work"])
+        self.assertEqual(self.texts(row), ["Mouse profile", "Work"])
+        self.assertEqual(row.combo.currentText(), "Mouse profile")
+        self.assertEqual(self.changed, [UID])
 
-    def test_empty_state_without_mouse(self):
-        page, mice, _ = self.make()
-        self.assertEqual(page.status.text(), "Reading devices …")
+    def test_set_state_follows_the_mouse(self):
+        # was: the page's empty state and presence handling
+        row, mice, _ = self.make(active="Game")
         mice.mice.emit([])
-        self.assertTrue(page.status.isVisible())
-        self.assertEqual(page.status.text(), "No configurable mouse found.")
-        self.assertFalse(page.list.isVisible())
-        self.assertFalse(any(b.isVisible() for b in page.buttons))
-        mice.discover_failed.emit("No permission to open the device.")
-        self.assertEqual(page.status.text(), "No permission to open the device.")
+        self.assertEqual(self.enabled(row), {"new": False, "rename": False, "duplicate": False, "delete": False})
         mice.mice.emit([state()])
-        self.assertFalse(page.status.isVisible())
-        self.assertTrue(page.list.isVisible())
-
-    def test_mouse_picker_only_with_two_mice(self):
+        self.assertTrue(row.actions["new"].isEnabled())
         other = state(ref=replace(REF, name="Other mouse", unit_id="other", dev=2))
-        page, mice, store = self.make(state())
-        self.assertFalse(page.mouse_box.isVisible())
-        self.assertIn(REF.name, page.list_label.text())  # one mouse: the label names it instead
-        mice.mice.emit([state(), other])
-        self.assertTrue(page.mouse_box.isVisible())
-        self.assertEqual([page.mouse_box.itemText(i) for i in range(2)], [REF.name, "Other mouse"])
-        page.mouse_box.setCurrentIndex(1)
-        self.assertEqual(self.texts(page), ["Mouse profile (active)"])  # no profiles for the other one
-        with mock.patch.object(pages.QInputDialog, "getText", return_value=("Mine", True)):
-            page.new_button.click()
-        self.assertEqual([p.name for p in store.profiles("other")], ["Mine"])
-        self.assertEqual(self.changed, ["other"])
+        mice.changed.emit(other)  # another mouse's news is not ours
+        mice.mice.emit([other])
+        self.assertFalse(row.actions["new"].isEnabled())
 
-    def test_broken_store_disables_changes(self):
+    def test_broken_store_disables_menu(self):
         store = ProfileStore(Path(tempfile.mkdtemp()) / "profiles.json")
         store.path.write_text("{")
         with self.assertRaises(ProfileStoreError):
             store.load()
         mice = PageMice(store)
-        page = pages.ProfilesPage(store, mice)
-        self.addCleanup(page.deleteLater)
-        page.show()
-        mice.mice.emit([state()])
-        self.assertFalse(page.new_button.isEnabled())
-        self.assertFalse(any(b.isEnabled() for b in (page.rename_button, page.duplicate_button,
-                                                    page.delete_button)))
+        row = pages.ProfileRow(state(), mice)
+        self.addCleanup(row.deleteLater)
+        row.show()
+        self.assertFalse(any(row.actions[k].isEnabled() for k in ("new", "rename", "duplicate", "delete")))
         mice.store_error.emit(f"{store.path}: Expecting value")  # what app.py emits after a failed load
-        self.assertTrue(page.store_error.isVisible())  # the reason the buttons are off
-        self.assertIn(str(store.path), page.store_error.text())
+        self.assertTrue(row.message.isVisible())  # the reason the menu is off
+        self.assertIn(str(store.path), row.message.text())
 
 
 @unittest.skipIf(pages is None, "PyQt6 not installed")
@@ -457,7 +449,7 @@ class PagesAccessibilityTest(unittest.TestCase):
         store.put(UID, profile(name="Game"))
         mice = PageMice(store)
         other = state(ref=replace(REF, name="Other mouse", unit_id="other", dev=2))
-        profiles = pages.ProfilesPage(store, mice)
+        profiles = pages.ProfileRow(state(), mice)
         settings = pages.SettingsPage(service.ScanService(scan=lambda experimental: []), mice, store)
         for p in (profiles, settings):
             self.addCleanup(p.deleteLater)
@@ -468,27 +460,24 @@ class PagesAccessibilityTest(unittest.TestCase):
     def test_accessibility_and_german_texts(self):
         os.environ["LC_ALL"] = "en_US.UTF-8"
         profiles, settings = self.build()
-        controls = [w for p in (profiles, settings) for w in p.findChildren((QAbstractButton, QComboBox, QListWidget))]
-        self.assertGreaterEqual(len(controls), 9)
+        controls = [w for p in (profiles, settings) for w in p.findChildren((QAbstractButton, QComboBox))]
+        self.assertGreaterEqual(len(controls), 4)
         for w in controls:
             self.assertTrue(w.accessibleName(), w)
             self.assertTrue(w.focusPolicy() & Qt.FocusPolicy.TabFocus, w.accessibleName())
-            cursor = w.viewport().cursor() if isinstance(w, QListWidget) else w.cursor()
-            self.assertEqual(cursor.shape(), Qt.CursorShape.PointingHandCursor, w.accessibleName())
-        for b in profiles.buttons:
-            self.assertTrue(b.autoDefault(), b.text())  # Enter presses it, like Space
+            self.assertEqual(w.cursor().shape(), Qt.CursorShape.PointingHandCursor, w.accessibleName())
         buddies = {l.buddy() for p in (profiles, settings) for l in p.findChildren(QLabel) if l.buddy()}
-        self.assertTrue({profiles.mouse_box, profiles.list} <= buddies)
+        self.assertIn(profiles.combo, buddies)
         # a hint must not be read as the control's name
-        for label in (settings.solaar_hint, settings.udev_hint, settings.store_error, profiles.message,
-                      profiles.store_error):
+        for label in (settings.solaar_hint, settings.udev_hint, settings.store_error, profiles.message):
             self.assertTrue(label.wordWrap())
 
         os.environ["LC_ALL"] = "de_DE.UTF-8"
         profiles, settings = self.build()
-        self.assertEqual([b.text() for b in profiles.buttons],
-                         ["Neues Profil", "Umbenennen", "Duplizieren", "Löschen", "Aktivieren"])
-        self.assertEqual(profiles.list.item(0).text(), "Profil der Maus (aktiv)")
+        self.assertEqual([a.text() for a in profiles.actions.values()],
+                         ["Neues Profil", "Umbenennen", "Duplizieren", "Löschen"])
+        self.assertEqual(profiles.menu_button.accessibleName(), "Profilaktionen")
+        self.assertEqual(profiles.combo.itemText(0), "Profil der Maus")
         self.assertEqual(settings.experimental.text(), "Experimentelle Treiber")
         self.assertEqual(settings.auto_apply.text(), "Profil beim Verbinden anwenden")
         self.assertEqual(pages.store_problem("/p.json: kaputt", unreadable=False),
@@ -497,8 +486,7 @@ class PagesAccessibilityTest(unittest.TestCase):
         self.assertEqual(pages.store_problem("/p.json: kaputt", unreadable=True),
                          "Profile können nicht gelesen werden: /p.json: kaputt. TuxGear ändert diese Datei "
                          "nicht. Datei reparieren oder entfernen, dann TuxGear neu starten.")
-        for text in ("No configurable mouse found.",
-                     "Solaar is running and resets the mouse to its own values when it connects.",
+        for text in ("Solaar is running and resets the mouse to its own values when it connects.",
                      "No permission rule for Logitech receivers is installed. Run install.sh, see README.",
                      'Delete the profile "{name}"?', "The name must not be empty.",
                      "{mouse} was disconnected meanwhile. Nothing was changed."):
