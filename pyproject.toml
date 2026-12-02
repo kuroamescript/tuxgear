@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tuxgear"
+dynamic = ["version"]
+description = "Show battery levels of Logitech devices on Linux"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+tray = ["PyQt6>=6.5"]
+
+[project.scripts]
+tuxgear = "tuxgear.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "tuxgear.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]

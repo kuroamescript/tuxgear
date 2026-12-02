@@ -1,0 +1,249 @@
+import os
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+try:
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QApplication, QLabel, QPushButton
+except ImportError:
+    headset_tabs = None
+else:
+    from tuxgear import headset_service as hs, headset_tabs
+
+from tuxgear.controls.astro_a50x import HeadsetRef
+from tuxgear.profiles import ProfileStore
+from tests.test_headset_service import KEY, NODE, REF, FakeBase
+from tests.test_hidpp_mouse import ENGLISH
+
+HINT = "The base station does not report this value. Shown is the value last set in TuxGear."
+NO_ACK = "The base station did not confirm the change."
+
+
+def wait_for(app, cond, timeout=3.0):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        app.processEvents()
+        if cond():
+            return True
+        time.sleep(0.005)
+    return False
+
+
+def found_service(test, store, base, refs=(REF,)):
+    """A real HeadsetService that has found `refs` (the fake base answers instead of a device)."""
+    svc = hs.HeadsetService(store, find=lambda: list(refs), transport=base)
+    test.addCleanup(svc.stop)
+    if refs:
+        svc.discover()
+        test.assertTrue(wait_for(test.app, lambda: svc.requested(refs[0].node) is not None))
+    return svc
+
+
+@unittest.skipIf(headset_tabs is None, "PyQt6 not installed")
+class HeadsetTabsTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        env = mock.patch.dict(os.environ, ENGLISH)
+        env.start()
+        self.addCleanup(env.stop)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.store = ProfileStore(Path(tmp.name) / "profiles.json")
+        self.store.load()
+        self.base = FakeBase()
+
+    def build(self, values=None):
+        for name, value in (values or {}).items():
+            self.store.set_headset_value(KEY, name, value)
+        self.svc = found_service(self, self.store, self.base)
+        self.answers = []  # each click ends in `changed` or `problem`
+        self.svc.changed.connect(self.answers.append)
+        self.svc.problem.connect(lambda node, text: self.answers.append(text))
+        tabs = headset_tabs.build_headset_tabs(self.svc.requested(NODE), self.svc)
+        self.addCleanup(tabs.deleteLater)
+        tabs.resize(320, 400)
+        tabs.show()
+        self.app.processEvents()
+        return tabs
+
+    def button(self, tabs, key, value):
+        return tabs.groups[key].button(value)
+
+    def problem_texts(self, tabs):
+        return [l.text() for l in tabs.problem_labels if not l.isHidden()]
+
+    def settle(self, count):
+        self.assertTrue(wait_for(self.app, lambda: len(self.answers) >= count))
+
+    def sent(self):
+        return [(f[4], f[6] if f[4] == 0x0F else f[8]) for f in self.base.sent]  # (command, value)
+
+    def test_tabs_rows_and_options(self):
+        tabs = self.build()
+        self.assertEqual([tabs.tabText(i) for i in range(tabs.count())], ["Microphone", "Lighting"])
+        self.assertEqual([b.text() for b in tabs.groups["sidetone"].buttons()], ["Off", "1", "2", "3", "4", "5", "6"])
+        self.assertEqual([b.text() for b in tabs.groups["brightness"].buttons()],
+                         ["Off", "25 %", "50 %", "75 %", "100 %"])
+        self.assertEqual([tabs.groups["sidetone"].id(b) for b in tabs.groups["sidetone"].buttons()], list(range(7)))
+        self.assertEqual(self.button(tabs, "sidetone", 3).accessibleName(), "Sidetone 3")
+        self.assertEqual(self.button(tabs, "sidetone", 0).accessibleName(), "Sidetone Off")
+        self.assertEqual(self.button(tabs, "brightness", 50).accessibleName(), "Brightness 50 %")
+        buddies = {l.text(): l.buddy() for l in tabs.findChildren(QLabel) if l.buddy() is not None}
+        self.assertEqual(set(buddies), {"Sidetone", "Base station brightness"})
+        self.assertTrue(buddies["Sidetone"].isAncestorOf(self.button(tabs, "sidetone", 3)))
+        for b in tabs.findChildren(QPushButton):
+            self.assertTrue(b.isCheckable())
+            self.assertEqual(b.cursor().shape(), Qt.CursorShape.PointingHandCursor)
+            self.assertTrue(b.focusPolicy() & Qt.FocusPolicy.TabFocus)
+        self.assertEqual(tabs.tabBar().cursor().shape(), Qt.CursorShape.PointingHandCursor)
+
+    def test_german_texts(self):
+        os.environ["LC_ALL"] = "de_DE.UTF-8"
+        tabs = self.build({"brightness": 50})
+        self.assertEqual([tabs.tabText(i) for i in range(tabs.count())], ["Mikrofon", "Beleuchtung"])
+        self.assertEqual(self.button(tabs, "sidetone", 0).text(), "Aus")
+        self.assertEqual(self.button(tabs, "sidetone", 0).accessibleName(), "Sidetone Aus")
+        self.assertEqual(self.button(tabs, "sidetone", 3).accessibleName(), "Sidetone 3")
+        self.assertEqual(self.button(tabs, "brightness", 50).accessibleName(), "Helligkeit 50 %")
+        texts = [l.text() for l in tabs.findChildren(QLabel)]
+        self.assertIn("Sidetone", texts)
+        self.assertIn("Helligkeit der Basisstation", texts)
+        self.assertEqual(tabs.values["sidetone"].text(), "unbekannt")
+        self.assertEqual(tabs.values["brightness"].text(),
+                         "Die Basisstation meldet diesen Wert nicht. Angezeigt wird der zuletzt in TuxGear gesetzte "
+                         "Wert.")
+        self.assertFalse(any("—" in t for t in texts))
+
+    def test_unknown_values_check_nothing_and_read_unknown(self):
+        tabs = self.build()
+        for key in ("sidetone", "brightness"):
+            self.assertEqual(tabs.groups[key].checkedId(), -1, key)
+            self.assertEqual(tabs.values[key].text(), "unknown")
+            for b in tabs.groups[key].buttons():
+                self.assertEqual(b.accessibleDescription(), "unknown")
+        self.assertEqual(self.base.sent, [])  # showing the tabs writes nothing
+
+    def test_options_carry_the_value_line_as_description(self):
+        tabs = self.build({"brightness": 50})
+        for b in tabs.groups["brightness"].buttons():
+            self.assertEqual(b.accessibleDescription(), HINT)
+        for b in tabs.groups["sidetone"].buttons():
+            self.assertEqual(b.accessibleDescription(), "unknown")
+
+    def test_stored_value_is_checked_with_the_hint(self):
+        tabs = self.build({"brightness": 50, "sidetone": 0})
+        self.assertEqual(tabs.groups["brightness"].checkedId(), 50)
+        self.assertEqual(tabs.groups["sidetone"].checkedId(), 0)
+        self.assertEqual(tabs.values["brightness"].text(), HINT)
+        self.assertEqual(tabs.values["sidetone"].text(), HINT)
+        self.assertEqual(self.base.sent, [])
+
+    def test_click_sends_once_then_shows_the_confirmed_value(self):
+        tabs = self.build()
+        self.button(tabs, "sidetone", 3).click()
+        self.assertEqual(tabs.groups["sidetone"].checkedId(), 3)  # asked for, on its way
+        self.assertEqual(tabs.values["sidetone"].text(), "")  # not confirmed yet
+        self.settle(1)
+        self.assertEqual(self.sent(), [(0x09, 3)])
+        self.assertEqual(tabs.groups["sidetone"].checkedId(), 3)
+        self.assertEqual(tabs.values["sidetone"].text(), HINT)
+        self.assertEqual(tabs.values["brightness"].text(), "unknown")
+        self.assertEqual(self.store.headset(KEY), {"sidetone": 3})
+        tabs.setCurrentIndex(1)
+        self.button(tabs, "brightness", 75).click()
+        self.settle(2)
+        self.assertEqual(self.sent(), [(0x09, 3), (0x0F, 75)])
+        self.assertEqual(tabs.groups["brightness"].checkedId(), 75)
+        self.assertEqual(self.problem_texts(tabs), [])
+
+    def test_clicking_the_shown_value_sends_nothing(self):
+        tabs = self.build({"brightness": 50})
+        self.button(tabs, "brightness", 50).click()
+        self.app.processEvents()
+        self.assertEqual(self.base.sent, [])
+        self.assertEqual(tabs.groups["brightness"].checkedId(), 50)
+        self.button(tabs, "sidetone", 2).click()
+        self.settle(1)
+        self.button(tabs, "sidetone", 2).click()  # the value just confirmed
+        self.app.processEvents()
+        self.assertEqual(self.sent(), [(0x09, 2)])
+
+    def test_unconfirmed_click_snaps_back_and_says_why(self):
+        tabs = self.build({"brightness": 50})
+        self.base.silent = True
+        self.button(tabs, "brightness", 100).click()
+        self.assertEqual(tabs.groups["brightness"].checkedId(), 100)
+        self.assertTrue(wait_for(self.app, lambda: self.problem_texts(tabs)))
+        self.assertEqual(tabs.groups["brightness"].checkedId(), 50)  # the stored value, nothing was changed
+        self.assertEqual(self.store.headset(KEY), {"brightness": 50})
+        self.assertEqual(self.problem_texts(tabs), [NO_ACK, NO_ACK])  # the line sits on both tabs
+        # a first value that is not confirmed goes back to none checked
+        self.button(tabs, "sidetone", 4).click()
+        self.assertTrue(wait_for(self.app, lambda: tabs.groups["sidetone"].checkedId() == -1))
+        self.assertEqual(tabs.values["sidetone"].text(), "unknown")
+        self.assertEqual(self.store.headset(KEY), {"brightness": 50})
+
+    def test_problem_lines_keep_the_last_three_and_a_new_click_clears_them(self):
+        tabs = self.build()
+        for text in ("one", "two", "three", "four"):
+            self.svc.problem.emit(NODE, text)
+        self.svc.problem.emit("/nonexistent/other-node", "not ours")
+        self.assertEqual(tabs.problem_labels[0].text(), "two\nthree\nfour")
+        self.answers.clear()
+        self.button(tabs, "sidetone", 1).click()
+        self.assertEqual(self.problem_texts(tabs), [])
+        self.settle(1)
+        self.assertEqual(self.problem_texts(tabs), [])
+
+    def test_keyboard_space_and_enter_select_arrows_move(self):
+        tabs = self.build()
+        tabs.activateWindow()
+        first = self.button(tabs, "sidetone", 0)
+        first.setFocus()
+        self.assertTrue(first.autoDefault())  # Enter presses it too, like Space
+        # Qt's radio-group model: once inside, the options are one Tab stop and the arrows move between them
+        stops = [b for b in tabs.groups["sidetone"].buttons() if b.focusPolicy() & Qt.FocusPolicy.TabFocus]
+        self.assertEqual(stops, [first])
+        QTest.keyClick(first, Qt.Key.Key_Right)
+        self.assertTrue(self.button(tabs, "sidetone", 1).hasFocus())
+        QTest.keyClick(self.button(tabs, "sidetone", 1), Qt.Key.Key_Space)
+        self.settle(1)
+        QTest.keyClick(self.button(tabs, "sidetone", 1), Qt.Key.Key_Left)
+        self.assertTrue(first.hasFocus())
+        self.settle(2)  # leaving a checked option by arrow selects the next one, like radio buttons
+        self.button(tabs, "sidetone", 5).setFocus()
+        QTest.keyClick(self.button(tabs, "sidetone", 5), Qt.Key.Key_Return)
+        self.settle(3)
+        self.assertEqual(self.sent(), [(0x09, 1), (0x09, 0), (0x09, 5)])
+        self.assertEqual(tabs.groups["sidetone"].checkedId(), 5)
+
+    def test_a_base_the_service_does_not_know_shows_its_values_and_sends_nothing(self):
+        svc = found_service(self, self.store, self.base, refs=())
+        other = hs.HeadsetState(HeadsetRef("Logitech A50 X", "/nonexistent/tuxgear-other"), 3, None)
+        tabs = headset_tabs.build_headset_tabs(other, svc)
+        self.addCleanup(tabs.deleteLater)
+        self.assertEqual(tabs.groups["sidetone"].checkedId(), 3)
+        tabs.groups["sidetone"].button(5).click()
+        self.app.processEvents()
+        self.assertEqual(self.base.sent, [])
+        self.assertEqual(tabs.groups["sidetone"].checkedId(), 3)
+
+    def test_changed_for_another_base_is_ignored(self):
+        tabs = self.build({"sidetone": 2})
+        other = hs.HeadsetState(HeadsetRef("Logitech A50 X", "/nonexistent/tuxgear-other"), 6, 100)
+        self.svc.changed.emit(other)
+        self.assertEqual(tabs.groups["sidetone"].checkedId(), 2)
+        self.assertEqual(tabs.groups["brightness"].checkedId(), -1)
+
+
+if __name__ == "__main__":
+    unittest.main()

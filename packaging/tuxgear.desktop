@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=TuxGear
+Comment=Battery levels of Logitech devices
+Exec=tuxgear app
+Icon=battery
+Categories=Utility;
+Terminal=false
+StartupNotify=false

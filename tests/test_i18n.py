@@ -1,0 +1,31 @@
+import ast
+import unittest
+from pathlib import Path
+
+from tuxgear.i18n import STRINGS, tr
+
+SRC = Path(__file__).resolve().parent.parent / "src"
+
+
+class I18nTest(unittest.TestCase):
+    def test_every_ui_string_has_german(self):
+        keys = set()
+        for path in SRC.rglob("*.py"):
+            for node in ast.walk(ast.parse(path.read_text())):
+                if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "tr"
+                        and node.args and isinstance(node.args[0], ast.Constant)):
+                    keys.add(node.args[0].value)
+        self.assertTrue(keys)
+        self.assertEqual(sorted(k for k in keys if k not in STRINGS), [])
+
+    def test_german_and_fallbacks(self):
+        self.assertEqual(tr("Quit", "de"), "Beenden")
+        self.assertEqual(tr("Quit", "en"), "Quit")
+        self.assertEqual(tr("unknown text", "de"), "unknown text")
+
+    def test_language_from_environment(self):
+        from unittest import mock
+        with mock.patch.dict("os.environ", {"LC_ALL": "", "LC_MESSAGES": "", "LANG": "de_DE.UTF-8"}):
+            self.assertEqual(tr("Quit"), "Beenden")
+        with mock.patch.dict("os.environ", {"LC_ALL": "en_US.UTF-8", "LANG": "de_DE.UTF-8"}):
+            self.assertEqual(tr("Quit"), "Quit")

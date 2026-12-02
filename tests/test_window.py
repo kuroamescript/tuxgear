@@ -1,0 +1,1036 @@
+import os
+import subprocess
+import unittest
+from unittest import mock
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+try:
+    from PyQt6 import sip
+    from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt
+    from PyQt6.QtGui import QCloseEvent, QKeyEvent
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtGui import QIcon, QPixmap, QWheelEvent
+    from PyQt6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QFormLayout, QGroupBox, QLabel,
+                                 QProgressBar, QStyleFactory, QTabWidget, QWidget)
+    from tuxgear import headset_service, headset_tabs, i18n, pages, service, sound_page, window
+    from tests.test_headset_tabs import wait_for
+    from tests.test_mouse_tabs import FakeMice, make_store, state
+    from tests.test_sound_tab import add_atmos, refreshed, sound_service
+except ImportError:
+    window = None
+
+from tuxgear.model import Battery, Reading, Tier
+from tuxgear.profiles import ProfileStoreError
+from tests.test_headset_service import REF as BASE, FakeBase
+from tests.test_hidpp_mouse import REF, profile
+from tests.test_sound_config import wav
+from tests.test_sound_service import FakeAudio
+
+NO_DEVICE = 'No Logitech device found. Connect a device or run "tuxgear probe".'
+
+
+def reading(name="Mouse", percent=50, status="ok", charging=False, approximate=False,
+            pid=0xC52B, source="kernel", tier=Tier.VERIFIED):
+    b = None if percent is None else Battery(percent, charging, approximate)
+    return Reading(name, 0x046D, pid, tier, source, status, b)
+
+
+@unittest.skipIf(window is None, "PyQt6 not installed")
+class WindowTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        self._lang = os.environ.get("LC_ALL")
+        os.environ["LC_ALL"] = "en_US.UTF-8"
+
+    def tearDown(self):
+        if self._lang is None:
+            os.environ.pop("LC_ALL", None)
+        else:
+            os.environ["LC_ALL"] = self._lang
+
+    def make(self, mice=None, sound=None):
+        mice = mice or FakeMice(make_store(self))
+        self.bases = []  # what headset discovery finds; the fake base answers instead of a device
+        self.headsets = headset_service.HeadsetService(mice.store, find=lambda: list(self.bases),
+                                                       transport=FakeBase())
+        self.addCleanup(self.headsets.stop)
+        w = window.MainWindow(service.ScanService(scan=lambda experimental: []), mice, self.headsets, sound)
+        self.addCleanup(w.deleteLater)
+        return w
+
+    def with_mouse(self):
+        store = make_store(self)
+        mice = FakeMice(store)
+        w = self.make(mice)
+        return w, mice
+
+    def go(self, w, text):
+        """Pick a sidebar entry by its text; returns the page it shows."""
+        w.nav.setCurrentItem(w.nav.findItems(text, Qt.MatchFlag.MatchExactly)[0])
+        return w.sections.currentWidget()
+
+    def nav_texts(self, w):
+        return [w.nav.item(i).text() for i in range(w.nav.count()) if not w.nav.isRowHidden(i)]
+
+    def page_text(self, w):
+        return "\n".join(l.text() for l in w.pages.currentWidget().findChildren(QLabel) if l.text())
+
+    def shown(self, w, readings, width=800, height=520):
+        w.resize(width, height)
+        w.show()
+        w.show_readings(readings)
+        self.app.processEvents()
+        return w.columns()
+
+    def rows(self, column):
+        return {l.text(): l.buddy() for l in column.card.findChildren(QLabel) if l.buddy() is not None}
+
+    def per_row(self, w):
+        columns = w.columns()
+        return sum(1 for c in columns if c.y() == columns[0].y())
+
+    def test_detail_rows_for_battery_and_charging_and_approximate(self):
+        r = reading("MX Master 3S", 94, pid=0xB034, source="hidpp")
+        self.assertEqual(window.detail_rows(r), [
+            ("Battery", "94 %"), ("Status", "OK"), ("Verification", "verified"),
+            ("Source", "hidpp"), ("USB ID", "046d:b034")])
+        self.assertEqual(window.detail_rows(reading(percent=80, charging=True))[0], ("Battery", "80 % (charging)"))
+        approx = window.detail_rows(reading(percent=50, charging=None, approximate=True, tier=Tier.REPORTED))
+        self.assertEqual(approx[0], ("Battery", "~50 %"))
+        self.assertIn(("Verification", "reported"), approx)
+        no_resp = window.detail_rows(reading(percent=None, status="no_response", tier=Tier.DOCUMENTED))
+        self.assertNotIn("Battery", [k for k, _ in no_resp])
+        self.assertIn(("Status", "no response"), no_resp)
+        self.assertIn(("", "The device did not answer. Switch it on, wake it and refresh."), no_resp)
+        os.environ["LC_ALL"] = "de_DE.UTF-8"
+        self.assertEqual(window.detail_rows(reading(percent=80, charging=True, pid=0x0B0B)), [
+            ("Akku", "80 % (lädt)"), ("Status", "OK"), ("Prüfstufe", "verifiziert"),
+            ("Quelle", "kernel"), ("USB-ID", "046d:0b0b")])
+
+    def test_status_hint_for_each_status(self):
+        def hint(status):
+            return window.status_hint(reading(percent=None, status=status))
+        self.assertEqual(hint("no_permission"), "No permission to open the device. Install the udev rule, see README.")
+        self.assertEqual(hint("no_response"), "The device did not answer. Switch it on, wake it and refresh.")
+        self.assertEqual(hint("disabled"), "Disabled. Turn on experimental drivers in the tray menu.")
+        self.assertEqual(window.status_hint(reading()), "")
+        w = self.make()
+        w.show_readings([reading(percent=None, status="no_permission")])
+        self.assertIn("Install the udev rule", self.page_text(w))
+        self.assertIn("no permission", self.page_text(w))
+        english = {s: hint(s) for s in ("no_permission", "no_response", "disabled")}
+        os.environ["LC_ALL"] = "de_DE.UTF-8"
+        for status, text in english.items():
+            self.assertNotIn(hint(status), ("", text))
+
+    def test_one_column_per_reading_in_order(self):
+        w = self.make()
+        names = ["Headset", "Keyboard", "Mouse"]
+        w.show_readings([reading(n, 10 * i, pid=i) for i, n in enumerate(names)])
+        self.assertEqual([c.card.title() for c in w.columns()], names)
+        self.assertEqual([c.card.accessibleName() for c in w.columns()], names)
+        self.assertEqual(w.pages.currentWidget(), w.overview)
+        w.show_readings([reading("Mouse", 20)])
+        self.assertEqual(len(w.columns()), 1)
+
+    def test_two_devices_side_by_side_at_wide_width(self):
+        w = self.make()
+        a, b = self.shown(w, [reading("A50 X", 70, pid=1), reading("MX Master 3S", 94, pid=2)])
+        self.assertEqual(a.y(), b.y())
+        self.assertLess(a.geometry().right(), b.x())
+        self.assertEqual(a.width(), b.width())
+
+    def test_columns_reflow_when_narrow(self):
+        w = self.make()
+        self.shown(w, [reading(f"Device {i}", i, pid=i) for i in range(6)], width=520)
+        for width, columns in ((520, 1), (800, 2), (1200, 3), (520, 1)):
+            w.resize(width, 520)
+            self.app.processEvents()
+            self.assertEqual(self.per_row(w), columns, width)
+            self.assertEqual(len(w.columns()), 6)
+        self.assertEqual(w.minimumSize().width(), 520)
+        self.assertEqual(w.minimumSize().height(), 360)
+        # two devices fill the row instead of leaving empty columns beside them
+        w.resize(1100, 520)
+        w.show_readings([reading("A", 1, pid=1), reading("B", 2, pid=2)])
+        self.app.processEvents()
+        self.assertEqual(self.per_row(w), 2)
+        self.assertGreater(w.columns()[0].width(), 400)
+
+    def test_panel_shows_progress_with_percent_charging_and_approximate(self):
+        w = self.make()
+        full, approx, charging = self.shown(w, [
+            reading("A", 94, pid=1), reading("B", 50, charging=None, approximate=True, pid=2),
+            reading("C", 80, charging=True, pid=3)])
+        for panel, value, text in ((full, 94, "94 %"), (approx, 50, "~50 %"), (charging, 80, "80 %")):
+            bar = panel.findChild(QProgressBar)
+            self.assertEqual((bar.minimum(), bar.maximum(), bar.value(), bar.text()), (0, 100, value, text))
+            self.assertTrue(bar.isVisible())
+        texts = lambda panel: [l.text() for l in panel.findChildren(QLabel)]
+        self.assertIn("charging", texts(charging))
+        self.assertNotIn("charging", texts(full))
+        self.assertNotIn("charging", texts(approx))
+        os.environ["LC_ALL"] = "de_DE.UTF-8"
+        w = self.make()
+        (panel,) = self.shown(w, [reading("C", 80, charging=True)])
+        self.assertIn("lädt", texts(panel))
+        self.assertEqual(panel.findChild(QProgressBar).accessibleName(), "Akku")
+
+    def test_panel_without_battery_shows_status_and_hint_no_progress_bar(self):
+        w = self.make()
+        (panel,) = self.shown(w, [reading("A50 X", None, status="no_response")])
+        self.assertIsNone(panel.findChild(QProgressBar))
+        rows = self.rows(panel)
+        self.assertEqual(sorted(rows), ["Source", "USB ID", "Verification"])
+        self.assertEqual(panel.card.status.text(), "no response")  # beside the icon, under the name
+        hint = "The device did not answer. Switch it on, wake it and refresh."
+        self.assertIn(hint, [l.text() for l in panel.findChildren(QLabel)])
+        (panel,) = self.shown(w, [reading("Mouse", 60)])
+        self.assertNotIn(hint, [l.text() for l in panel.findChildren(QLabel)])
+
+    def test_long_name_does_not_widen_window(self):
+        w = self.make()
+        w.resize(520, 360)
+        w.show()
+        self.app.processEvents()
+        size = w.size()
+        long_name = "Logitech " + "Very Long Wireless Device Name " * 10 + "X" * 120
+        (panel,) = self.shown(w, [reading(long_name, 60)], width=520, height=360)
+        self.assertEqual(w.size(), size)
+        self.assertLessEqual(panel.width(), w.overview.viewport().width())
+        self.assertEqual(w.overview.horizontalScrollBar().maximum(), 0)
+        self.assertLess(panel.fontMetrics().horizontalAdvance(panel.card.title()), panel.width())
+        self.assertEqual(panel.card.toolTip(), long_name)
+        self.assertEqual(panel.card.accessibleName(), long_name)
+
+    def test_fifty_panels_scroll(self):
+        w = self.make()
+        w.resize(520, 360)
+        w.show()
+        self.app.processEvents()
+        height = w.height()
+        panels = self.shown(w, [reading(f"Device {i}", i, pid=i) for i in range(50)], width=520, height=360)
+        self.assertEqual(len(panels), 50)
+        self.assertGreater(w.overview.verticalScrollBar().maximum(), 0)
+        self.assertEqual(w.overview.horizontalScrollBar().maximum(), 0)
+        self.assertEqual(w.height(), height)
+
+    def test_states_loading_empty_error_still_work_and_german(self):
+        w = self.make()
+        w.show_loading()
+        self.assertEqual(self.page_text(w), "Reading devices …")
+        w.show_readings([reading()])
+        w.show_readings([])
+        self.assertEqual(w.columns(), [])
+        self.assertEqual(self.page_text(w), NO_DEVICE)
+        w.show_error("boom")
+        self.assertEqual(self.page_text(w), "Scan failed: boom\nTry again with Refresh.")
+        self.assertNotIn("No data", self.page_text(w))
+
+        os.environ["LC_ALL"] = "de_DE.UTF-8"
+        w = self.make()
+        self.assertEqual(w.windowTitle(), "TuxGear")
+        w.show_loading()
+        self.assertEqual(self.page_text(w), "Lese Geräte …")
+        w.show_readings([])
+        self.assertEqual(self.page_text(w),
+                         "Kein Logitech-Gerät gefunden. Gerät anschließen oder „tuxgear probe“ ausführen.")
+        w.show_error("boom")
+        self.assertEqual(self.page_text(w), "Suche fehlgeschlagen: boom\nMit Aktualisieren erneut versuchen.")
+        self.assertEqual(w.refresh_button.text(), "Aktualisieren")
+        (panel,) = self.shown(w, [reading(percent=None, status="no_permission")])
+        self.assertEqual(sorted(self.rows(panel)), ["Prüfstufe", "Quelle", "USB-ID"])
+        self.assertEqual(panel.card.status.text(), "keine Berechtigung")
+
+    def test_refresh_keeps_panels_visible(self):
+        w = self.make()
+        with mock.patch.object(w.service, "refresh") as refresh:
+            w.show()
+            w.refresh_button.click()
+            QTest.keyClick(w.refresh_button, Qt.Key.Key_Return)
+            QTest.keyClick(w.refresh_button, Qt.Key.Key_Space)
+            self.assertEqual(refresh.call_count, 3)
+            self.assertEqual(self.page_text(w), "Reading devices …")
+            w.show_error("boom")
+            w.refresh_button.click()
+            self.assertEqual(self.page_text(w), "Reading devices …")  # retry from the error page shows progress
+            w.show_readings([reading("Headset", 33)])
+            panel = w.columns()[0]
+            w.refresh_button.click()
+            self.assertEqual(w.pages.currentWidget(), w.overview)
+            self.assertEqual(w.columns(), [panel])
+            self.assertTrue(panel.isVisible())
+
+    def test_close_hides_instead_of_quitting(self):
+        w = self.make()
+        w.show()
+        event = QCloseEvent()
+        w.closeEvent(event)
+        self.assertFalse(event.isAccepted())
+        self.assertFalse(w.isVisible())
+        w.show()
+        w.quitting = True
+        event = QCloseEvent()
+        event.ignore()
+        w.closeEvent(event)
+        self.assertTrue(event.isAccepted())
+
+    def test_panels_not_clipped_under_breeze(self):
+        if "Breeze" not in QStyleFactory.keys():
+            self.skipTest("Breeze style not installed")
+        previous = self.app.style().name()
+        self.addCleanup(QApplication.setStyle, previous)
+        QApplication.setStyle("Breeze")
+        os.environ["LC_ALL"] = "de_DE.UTF-8"
+        w = self.make()
+        panels = self.shown(w, [reading("A50 X", None, status="no_response", pid=1),
+                                reading("MX Master 3S", 94, charging=True, pid=2)], width=520, height=360)
+        self.assertEqual(self.per_row(w), 1)
+        hint = next(l for l in panels[0].findChildren(QLabel) if l.text().startswith("Das Gerät"))
+        values = [hint] + [p.card.status for p in panels]
+        values += [v for p in panels for v in self.rows(p).values() if isinstance(v, QLabel)]
+        for value in values:
+            longest = max(value.text().split(), key=value.fontMetrics().horizontalAdvance)
+            self.assertGreaterEqual(value.width(), value.fontMetrics().horizontalAdvance(longest), value.text())
+            self.assertLessEqual(value.heightForWidth(value.width()), value.height(), value.text())
+        bar = panels[1].findChild(QProgressBar)
+        self.assertGreaterEqual(bar.width(), bar.minimumSizeHint().width())
+        for p in panels:
+            self.assertEqual(p.card.findChild(QFormLayout).fieldGrowthPolicy(),
+                             QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+
+    def test_progress_bar_has_accessible_name_and_value_labels_have_none_or_contain_value(self):
+        w = self.make()
+        (panel,) = self.shown(w, [reading("Mouse", 50)])
+        self.assertEqual(w.sections.widget(0).findChildren(QAbstractButton), [w.refresh_button])
+        self.assertEqual(w.refresh_button.cursor().shape(), Qt.CursorShape.PointingHandCursor)
+        self.assertEqual(w.refresh_button.accessibleName(), "Refresh")
+        rows = self.rows(panel)
+        self.assertEqual(sorted(rows), ["Battery", "Source", "USB ID", "Verification"])
+        bar = rows["Battery"]
+        self.assertIsInstance(bar, QProgressBar)
+        self.assertEqual(bar.accessibleName(), "Battery")
+        self.assertEqual(rows["USB ID"].text(), "046d:c52b")
+        for value in rows.values():
+            if isinstance(value, QLabel):
+                # an accessible name on a QLabel replaces its text for screen readers: it must not hide the value
+                self.assertIn(value.text(), value.accessibleName() or value.text())
+
+    def test_battery_bar_describes_the_shown_text_to_screen_readers(self):
+        w = self.make()
+        exact, approx = self.shown(w, [reading("A", 94, pid=1), reading("B", 30, approximate=True, pid=2)])
+        self.assertEqual(self.rows(exact)["Battery"].accessibleDescription(), "94 %")
+        bar = self.rows(approx)["Battery"]
+        self.assertEqual(bar.accessibleName(), "Battery")
+        self.assertEqual(bar.accessibleDescription(), "~30 %")
+
+    def test_error_text_can_be_selected_for_a_bug_report(self):
+        w = self.make()
+        for label in (w._scan_error, w._error):
+            self.assertTrue(label.textInteractionFlags() & Qt.TextInteractionFlag.TextSelectableByMouse)
+            self.assertTrue(label.wordWrap())
+
+    def test_keyboard_path_tab_to_refresh_and_scroll_overview(self):
+        w = self.make()
+        self.shown(w, [reading()])
+        chain, widget = [], w.refresh_button
+        for _ in range(100):
+            widget = widget.nextInFocusChain()
+            if widget is w.refresh_button:
+                break
+            if widget.focusPolicy() & Qt.FocusPolicy.TabFocus and widget.isEnabled() and widget.isVisible():
+                chain.append(widget)
+        self.assertEqual(chain, [w.nav])  # without a mouse there is nothing else to reach
+        self.assertTrue(w.refresh_button.focusPolicy() & Qt.FocusPolicy.TabFocus)
+        self.assertEqual(w.overview.accessibleName(), "Devices")
+
+        w = self.make()
+        self.shown(w, [reading(f"Device {i}", i, pid=i) for i in range(50)], width=520, height=360)
+        bar = w.overview.verticalScrollBar()
+        self.assertGreater(bar.maximum(), 0)
+        QTest.keyClick(w.refresh_button, Qt.Key.Key_PageDown)
+        self.assertGreater(bar.value(), 0)
+        down = bar.value()
+        QTest.keyClick(w.refresh_button, Qt.Key.Key_PageDown)
+        QTest.keyClick(w.refresh_button, Qt.Key.Key_PageUp)
+        self.assertEqual(bar.value(), down)
+        QTest.keyClick(w.refresh_button, Qt.Key.Key_End)
+        self.assertEqual(bar.value(), bar.maximum())
+        QTest.keyClick(w.refresh_button, Qt.Key.Key_Home)
+        self.assertEqual(bar.value(), 0)
+        QTest.keyClick(w, Qt.Key.Key_End)  # also without focus on the button
+        self.assertEqual(bar.value(), bar.maximum())
+
+    def test_other_keys_are_not_swallowed(self):
+        w = self.make()
+        for key in (Qt.Key.Key_PageDown, Qt.Key.Key_A):
+            event = QKeyEvent(QKeyEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier)
+            w.keyPressEvent(event)
+            self.assertEqual(event.isAccepted(), key == Qt.Key.Key_PageDown, key)
+
+    def test_failed_scan_keeps_panels_visible_with_error_above(self):
+        w = self.make()
+        panels = self.shown(w, [reading("Mouse", 40, pid=1), reading("Headset", 70, pid=2)])
+        self.assertEqual(w.columns(), panels)
+        w.service.failed.emit("timeout")
+        self.app.processEvents()
+        self.assertEqual(w.pages.currentWidget(), w.overview)
+        self.assertTrue(all(p.isVisible() for p in panels))
+        self.assertTrue(w._scan_error.isVisible())
+        self.assertEqual(w._scan_error.text(), "Scan failed: timeout\nTry again with Refresh.")
+        with mock.patch.object(w.service, "refresh"):
+            w.refresh_button.click()
+        self.assertEqual(w.pages.currentWidget(), w.overview)  # retry keeps the panels
+        w.show_readings([reading("Mouse", 41, pid=1)])
+        self.assertFalse(w._scan_error.isVisible())
+        w.show_error("x" * 500)  # a long reason wraps instead of widening the window
+        self.app.processEvents()
+        self.assertEqual(w.width(), 800)
+
+        w = self.make()
+        w.show()
+        w.service.failed.emit("timeout")  # first scan failed: nothing to keep, the error page explains
+        self.assertEqual(self.page_text(w), "Scan failed: timeout\nTry again with Refresh.")
+        self.assertFalse(w._scan_error.isVisible())
+
+        os.environ["LC_ALL"] = "de_DE.UTF-8"
+        w = self.make()
+        self.shown(w, [reading("Mouse", 40)])
+        w.show_error("timeout")
+        self.assertEqual(w._scan_error.text(), "Suche fehlgeschlagen: timeout\nMit Aktualisieren erneut versuchen.")
+        self.assertEqual(w.pages.currentWidget(), w.overview)
+
+    def test_scanned_signal_shows_readings(self):
+        w = self.make()
+        w.service.scanned.emit([reading("Headset", 33)])
+        self.assertEqual(w.columns()[0].findChild(QProgressBar).text(), "33 %")
+
+    # --- sidebar, device columns, mouse tabs -------------------------------------------------
+
+    def mouse_window(self, store_profiles=(), active=None, width=900, height=600):
+        w, mice = self.with_mouse()
+        for p in store_profiles:
+            mice.store.put(REF.unit_id, p)
+        if active:
+            mice.store.set_active(REF.unit_id, active)
+        self.shown(w, [reading("A50 X", 82, charging=True, pid=0x0B0B, source="astro_a50x"),
+                       reading(REF.name, 98, pid=0xC54D, source="hidpp")], width=width, height=height)
+        mice.mice.emit([state()])
+        self.app.processEvents()
+        return w, mice
+
+    def discover_bases(self, bases):
+        self.bases[:] = bases
+        found = []
+        self.headsets.headsets.connect(found.append)
+        self.headsets.discover()
+        self.assertTrue(wait_for(self.app, lambda: found))
+        self.headsets.headsets.disconnect(found.append)
+        self.app.processEvents()
+
+    def headset_window(self, width=900, height=600):
+        w, mice = self.mouse_window(width=width, height=height)
+        self.discover_bases([BASE])
+        return w, mice
+
+    def tab_stops(self, w):
+        chain, widget = [], w.nav
+        for _ in range(300):
+            if (widget.focusPolicy() & Qt.FocusPolicy.TabFocus and widget.isEnabled() and widget.isVisible()
+                    and widget.focusProxy() is None):  # Qt's Tab skips a widget that forwards its focus
+                chain.append(widget)
+            widget = widget.nextInFocusChain()
+            if widget is w.nav:
+                return chain
+        self.fail("focus chain does not cycle")
+
+    def test_nav_has_overview_profiles_settings_and_switches_pages(self):
+        w = self.make()
+        w.show()
+        self.assertEqual([w.nav.item(i).text() for i in range(w.nav.count())], ["Overview", "Profiles", "Settings"])
+        self.assertEqual(w.nav.currentRow(), 0)
+        self.assertEqual(w.sections.currentIndex(), 0)
+        self.assertTrue(w.pages.isVisible())
+        w.nav.setFocus()
+        QTest.keyClick(w.nav, Qt.Key.Key_Down)
+        self.assertEqual(w.sections.currentIndex(), 1)
+        self.assertFalse(w.pages.isVisible())
+        self.assertTrue(w.sections.currentWidget().isVisible())
+        self.assertIs(self.go(w, "Settings"), w.settings_page)
+        self.assertEqual(w.nav.viewport().cursor().shape(), Qt.CursorShape.PointingHandCursor)
+        self.assertTrue(w.nav.accessibleName())
+        os.environ["LC_ALL"] = "de_DE.UTF-8"
+        w = self.make()
+        self.assertEqual([w.nav.item(i).text() for i in range(w.nav.count())],
+                         ["Übersicht", "Profile", "Einstellungen"])
+
+    def test_profiles_and_settings_pages_replace_the_placeholder(self):
+        w, mice = self.mouse_window(store_profiles=[profile(name="Game")])
+        self.assertIsInstance(self.go(w, "Profiles"), pages.ProfilesPage)
+        self.assertIsInstance(self.go(w, "Settings"), pages.SettingsPage)
+        self.assertNotIn("Not available yet.", i18n.STRINGS)
+        # a change on the Profiles page shows up in the mouse's card on the overview at once
+        box = w.columns()[1].card.profile_box
+        page = self.go(w, "Profiles")
+        with mock.patch.object(pages.QInputDialog, "getText", return_value=("Night", True)):
+            page.new_button.click()
+        self.assertEqual([box.itemText(i) for i in range(box.count())], ["Mouse profile", "Game", "Night"])
+        page.list.setCurrentRow(1)
+        with mock.patch.object(pages.QInputDialog, "getText", return_value=("Racing", True)):
+            page.rename_button.click()
+        self.assertEqual([box.itemText(i) for i in range(box.count())], ["Mouse profile", "Racing", "Night"])
+        # MouseService.activate saves the choice before it writes to the mouse
+        with mock.patch.object(mice, "activate", side_effect=mice.store.set_active):
+            page.list.setCurrentRow(1)
+            page.activate_button.click()
+        self.assertEqual(box.currentText(), "Racing")
+        self.assertEqual(page.list.item(1).text(), "Racing (active)")
+        stage = w.columns()[1].tabs.stage_group.buttons()[1]  # Racing has two stages, the second selected
+        self.assertTrue(not stage.isHidden() and stage.isChecked())
+
+    def test_tab_reaches_the_profiles_page_controls_after_the_nav(self):
+        w, _ = self.mouse_window(store_profiles=[profile(name="Game")])
+        page = self.go(w, "Profiles")
+        chain, widget = [], w.nav
+        for _ in range(300):
+            widget = widget.nextInFocusChain()
+            if widget is w.nav:
+                break
+            if widget.focusPolicy() & Qt.FocusPolicy.TabFocus and widget.isEnabled() and widget.isVisible():
+                chain.append(widget)
+        self.assertEqual(chain[0], page.list)
+        self.assertTrue(set(chain) <= set(page.findChildren(QWidget)))
+
+    def test_mouse_column_has_card_and_tabs_headset_has_card_only(self):
+        w, mice = self.mouse_window()
+        headset, mouse = w.columns()
+        self.assertIsInstance(headset.card, QGroupBox)
+        self.assertIsNone(headset.tabs)
+        self.assertIsNone(headset.card.profile_box)
+        self.assertIsInstance(mouse.tabs, QTabWidget)
+        self.assertTrue(mouse.tabs.isVisible())
+        self.assertGreater(mouse.tabs.y(), mouse.card.y())  # tabs sit below the card
+        self.assertEqual(headset.y(), mouse.y())
+        self.assertEqual(headset.card.status.text(), "Connected")
+        self.assertEqual(mouse.card.findChild(QProgressBar).text(), "98 %")
+        # a rescan with new values keeps the columns (and the open tab) instead of rebuilding them
+        mouse.tabs.setCurrentIndex(1)
+        w.show_readings([reading("A50 X", 81, pid=0x0B0B, source="astro_a50x"),
+                         reading(REF.name, 97, pid=0xC54D, source="hidpp")])
+        mice.mice.emit([state(dpi=800)])
+        self.assertEqual(w.columns(), [headset, mouse])
+        self.assertEqual(mouse.tabs.currentIndex(), 1)
+        self.assertEqual(mouse.card.findChild(QProgressBar).text(), "97 %")
+        self.assertEqual(mouse.tabs.stage_group.buttons()[0].text(), "800")
+        mice.mice.emit([])  # mouse gone: its column keeps the card only
+        self.assertIsNone(w.columns()[1].tabs)
+
+    def test_card_icon_from_theme_or_none(self):
+        pixmap = QPixmap(16, 16)
+        pixmap.fill(Qt.GlobalColor.black)
+        with mock.patch.object(window.QIcon, "fromTheme", return_value=QIcon(pixmap)) as from_theme:
+            w, _ = self.mouse_window()
+            headset, mouse = w.columns()
+            page_icons = {"view-refresh", "document-new", "edit-rename", "edit-copy", "edit-delete", "dialog-ok-apply"}
+            self.assertEqual({c.args[0] for c in from_theme.call_args_list} - page_icons,
+                             {"audio-headset", "input-mouse"})
+            self.assertFalse(mouse.card.icon.pixmap().isNull())
+            self.assertFalse(headset.card.icon.pixmap().isNull())
+            (other,) = self.shown(self.make(), [reading("Keyboard", 50, source="kernel")])
+            self.assertIsNone(other.card.icon)  # kind unknown: no icon rather than a wrong one
+        with mock.patch.object(window.QIcon, "fromTheme", return_value=QIcon()):
+            w, _ = self.mouse_window()
+            self.assertEqual([c.card.icon for c in w.columns()], [None, None])  # theme lacks it
+
+    def test_profile_box_lists_mouse_profile_first(self):
+        w, mice = self.mouse_window([profile(name="Game"), profile(name="Work")], active="Work")
+        box = w.columns()[1].card.profile_box
+        self.assertIsInstance(box, QComboBox)
+        self.assertEqual([box.itemText(i) for i in range(box.count())], ["Mouse profile", "Game", "Work"])
+        self.assertEqual(box.currentText(), "Work")
+        self.assertEqual(box.accessibleName(), "Profile")
+        self.assertEqual(box.cursor().shape(), Qt.CursorShape.PointingHandCursor)
+        self.assertIn(box, [l.buddy() for l in w.columns()[1].card.findChildren(QLabel)])
+        box.activated.emit(0)
+        box.activated.emit(1)
+        self.assertEqual(mice.calls, [("activate", REF.unit_id, None), ("activate", REF.unit_id, "Game")])
+        mice.store.put(REF.unit_id, profile(name="Own profile"))
+        mice.store.set_active(REF.unit_id, "Own profile")
+        mice.changed.emit(state())
+        self.assertEqual([box.itemText(i) for i in range(box.count())], ["Mouse profile", "Game", "Work",
+                                                                          "Own profile"])
+        self.assertEqual(box.currentText(), "Own profile")
+        self.assertEqual(len(mice.calls), 2)  # updating the list sends nothing
+
+    def test_keyboard_order_nav_profile_box_tabs_refresh(self):
+        w, _ = self.mouse_window()
+        mouse = w.columns()[1]
+        chain, widget = [], w.nav
+        for _ in range(200):
+            if (widget.focusPolicy() & Qt.FocusPolicy.TabFocus and widget.isEnabled() and widget.isVisible()
+                    and widget.focusProxy() is None):  # Qt's Tab skips a widget that forwards its focus
+                chain.append(widget)
+            widget = widget.nextInFocusChain()
+            if widget is w.nav:
+                break
+        self.assertEqual(chain[:4], [w.nav, mouse.card.profile_box, mouse.tabs.tabBar(),
+                                     mouse.tabs.stage_group.buttons()[0]])
+        self.assertEqual(chain[-1], w.refresh_button)
+        self.assertNotIn(w.overview, chain)
+        # still true after a rescan swaps a card for new values
+        w.show_readings([reading("A50 X", 80, pid=0x0B0B, source="astro_a50x"),
+                         reading(REF.name, 90, pid=0xC54D, source="hidpp")])
+        order = [x for x in self.focus_chain(w) if x in (w.nav, w.columns()[1].card.profile_box, w.refresh_button)]
+        self.assertEqual(order, [w.nav, w.columns()[1].card.profile_box, w.refresh_button])
+
+    def focus_chain(self, w):
+        chain, widget = [], w.nav
+        for _ in range(300):
+            chain.append(widget)
+            widget = widget.nextInFocusChain()
+            if widget is w.nav:
+                return chain
+        self.fail("focus chain does not cycle")
+
+    def test_mouse_errors_show_above_the_overview(self):
+        w, mice = self.mouse_window()
+        mice.discover_failed.emit("No permission to open the device. Install the udev rule, see README.")
+        mice.store.path.write_text("[")
+        with self.assertRaises(ProfileStoreError):
+            mice.store.load()
+        mice.store_error.emit("/home/u/.config/tuxgear/profiles.json: bad JSON")  # the load error at start
+        label = w.mouse_error
+        self.assertTrue(label.isVisible())
+        self.assertTrue(label.wordWrap())
+        self.assertTrue(label.textInteractionFlags() & Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.assertIn("udev rule", label.text())
+        self.assertIn("Profiles cannot be read: /home/u/.config/tuxgear/profiles.json: bad JSON.", label.text())
+        self.assertLess(label.y(), w.pages.y())
+        mice.mice.emit([state()])  # discovery worked again; the broken file is still broken
+        self.assertNotIn("udev rule", label.text())
+        self.assertIn("bad JSON", label.text())
+
+    def test_failed_discovery_keeps_the_mouse_controls_and_shows_the_cause(self):
+        w, mice = self.mouse_window()
+        mouse = w.columns()[1]
+        self.assertIsInstance(mouse.tabs, QTabWidget)
+        mice.discover_failed.emit("The mouse is not reachable ([Errno 32] Broken pipe).")
+        self.app.processEvents()
+        mouse = w.columns()[1]
+        self.assertIsInstance(mouse.tabs, QTabWidget)
+        self.assertIsNotNone(mouse.card.profile_box)
+        self.assertTrue(w.mouse_error.isVisible())
+        self.assertIn("Broken pipe", w.mouse_error.text())
+        self.assertLess(w.mouse_error.y(), w.pages.y())
+
+    def test_mouse_column_not_clipped_at_minimum_size_under_both_styles(self):
+        previous = self.app.style().name()
+        self.addCleanup(QApplication.setStyle, previous)
+        for style in ("Fusion", "Breeze"):
+            if style not in QStyleFactory.keys():
+                continue
+            for lang in ("en_US.UTF-8", "de_DE.UTF-8"):
+                with self.subTest(style=style, lang=lang):
+                    QApplication.setStyle(style)
+                    os.environ["LC_ALL"] = lang
+                    five = profile(dpi_stages=(400, 800, 1600, 3200, 25600), active_stage=0)
+                    w, _ = self.mouse_window([five], active="Game", width=520, height=360)
+                    self.assertEqual(w.width(), 520)
+                    self.assertEqual(w.overview.horizontalScrollBar().maximum(), 0)
+                    mouse = w.columns()[1]
+                    self.assertLessEqual(mouse.geometry().right(), w.overview.viewport().width())
+                    # the narrowest column the reflow hands out still holds the tabs
+                    self.assertLessEqual(mouse.minimumSizeHint().width(), window.PANEL_MIN_WIDTH)
+                    for i in range(mouse.tabs.count()):
+                        mouse.tabs.setCurrentIndex(i)
+                        self.app.processEvents()
+                        page = mouse.tabs.currentWidget()
+                        for child in page.findChildren(QWidget):
+                            if child.isVisible():
+                                self.assertGreaterEqual(child.width(), child.minimumSizeHint().width(),
+                                                        (child, getattr(child, "text", lambda: "")()))
+
+    def test_rebuilt_columns_no_longer_listen_to_the_mouse_service(self):
+        w, mice = self.mouse_window()
+        old = w.columns()[1]
+        tabs, card = old.tabs, old.card
+        mice.mice.emit([])  # the mouse is gone: its column is rebuilt without tabs
+        self.app.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
+        self.app.processEvents()
+        self.assertTrue(sip.isdeleted(tabs) and sip.isdeleted(card))
+        # a slot on a deleted widget would raise (and abort the app under PyQt6)
+        mice.changed.emit(state())
+        mice.problem.emit(REF.unit_id, "late line")
+        self.assertIsNone(w.columns()[1].tabs)
+
+    def test_experimental_flip_rebuilds_the_mouse_column_both_ways(self):
+        errors = []
+        hook = mock.patch("sys.excepthook", lambda *exc: errors.append(exc[1]))  # PyQt6 would abort instead
+        hook.start()
+        self.addCleanup(hook.stop)
+        w, mice = self.mouse_window()
+        for writable, signal in ((False, "mice"), (True, "mice"), (False, "changed"), (True, "changed")):
+            with self.subTest(writable=writable, signal=signal):
+                before = w.columns()[1]
+                if signal == "mice":  # discovery after a rescan
+                    mice.mice.emit([state(writable=writable)])
+                else:  # read back after a write
+                    mice.changed.emit(state(writable=writable))
+                tabs = w.columns()[1].tabs
+                self.assertIsNot(w.columns()[1], before)  # a different set of controls needs a new column
+                self.assertEqual(tabs.add_button is not None, writable)
+                hint = "Changing settings needs Experimental drivers for this mouse."
+                self.assertEqual(any(l.text() == hint for l in tabs.findChildren(QLabel)), not writable)
+        self.assertEqual(errors, [])
+
+    def test_a_lift_off_level_without_a_choice_hides_the_row_and_back(self):
+        w, mice = self.mouse_window()  # lift-off high
+        self.assertIsNotNone(w.columns()[1].tabs.lod_box)
+        for lod, signal in ((0, "changed"), (1, "changed"), (0, "mice"), (2, "mice")):
+            with self.subTest(lod=lod, signal=signal):
+                if signal == "mice":  # discovery after a rescan
+                    mice.mice.emit([state(lod=lod)])
+                else:  # read back after a write
+                    mice.changed.emit(state(lod=lod))
+                box = w.columns()[1].tabs.lod_box
+                if lod == 0:  # not offered: no box showing "medium" for it
+                    self.assertIsNone(box)
+                else:
+                    self.assertEqual(box.currentData(), lod)
+        mice.changed.emit(state(lod=2, writable=False))
+        self.assertEqual(w.columns()[1].tabs._values["lod"].text(), "high")
+        mice.changed.emit(state(lod=0, writable=False))  # read-only: no "low" value row either
+        self.assertNotIn("lod", w.columns()[1].tabs._values)
+
+    def test_a_mouse_that_does_not_answer_keeps_its_column_with_controls_off(self):
+        w, mice = self.mouse_window([profile(name="Game")])
+        hint = "The mouse does not answer. Switch it on or move it."
+        mice.mice.emit([state(answering=False)])
+        self.app.processEvents()
+        mouse = w.columns()[1]
+        self.assertIsNotNone(mouse.tabs)
+        self.assertFalse(mouse.tabs.isEnabled())
+        self.assertFalse(mouse.card.profile_box.isEnabled())
+        self.assertIn(hint, [l.text() for l in mouse.card.findChildren(QLabel) if l.isVisibleTo(mouse.card)])
+        mice.problem.emit(REF.unit_id, "The mouse did not answer.")  # the cause reaches the kept tabs
+        self.assertIn("The mouse did not answer.", [l.text() for l in mouse.tabs.findChildren(QLabel)])
+        mice.mice.emit([state()])  # back
+        mouse = w.columns()[1]
+        self.assertTrue(mouse.tabs.isEnabled() and mouse.card.profile_box.isEnabled())
+        self.assertNotIn(hint, [l.text() for l in mouse.card.findChildren(QLabel)])
+        os.environ["LC_ALL"] = "de_DE.UTF-8"
+        mice.mice.emit([state(answering=False)])
+        texts = [l.text() for l in w.columns()[1].card.findChildren(QLabel)]
+        self.assertIn("Die Maus antwortet nicht. Einschalten oder näher an den Empfänger bringen.", texts)
+
+    def test_picking_the_active_profile_again_sends_nothing(self):
+        w, mice = self.mouse_window([profile(name="Game"), profile(name="Work")], active="Work")
+        box = w.columns()[1].card.profile_box
+        box.activated.emit(box.findText("Work"))  # `activated` fires on a re-pick too
+        self.assertEqual(mice.calls, [])
+        mice.store.set_active(REF.unit_id, None)
+        box.activated.emit(0)  # "Mouse profile" again
+        self.assertEqual(mice.calls, [])
+        box.activated.emit(box.findText("Game"))
+        self.assertEqual(mice.calls, [("activate", REF.unit_id, "Game")])
+
+    def test_refused_profile_switch_puts_the_profile_box_back(self):
+        w, mice = self.mouse_window([profile(name="Game"), profile(name="Work")], active="Work")
+        box = w.columns()[1].card.profile_box
+        box.setCurrentIndex(1)
+        box.activated.emit(1)
+        mice.problem.emit(REF.unit_id, "Changing settings needs Experimental drivers for this mouse.")
+        self.assertEqual(box.currentText(), "Work")  # the store still says Work; nothing was switched
+
+    def test_wheel_over_the_profile_box_scrolls_instead_of_switching_profiles(self):
+        w, mice = self.mouse_window([profile(name="Game"), profile(name="Work")], active="Game")
+        box = w.columns()[1].card.profile_box
+        w.refresh_button.setFocus()
+        self.assertEqual(box.focusPolicy(), Qt.FocusPolicy.StrongFocus)
+        event = QWheelEvent(QPointF(5, 5), QPointF(box.mapToGlobal(QPoint(5, 5))), QPoint(), QPoint(0, -120),
+                            Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase,
+                            False)
+        QApplication.sendEvent(box, event)
+        self.assertEqual(box.currentText(), "Game")
+        self.assertEqual(mice.calls, [])
+
+    # --- headset tabs -------------------------------------------------------------------------
+
+    def test_headset_tabs_only_in_the_a50x_column_and_only_while_the_base_is_found(self):
+        w, mice = self.headset_window()
+        headset, mouse = w.columns()
+        self.assertIsInstance(headset.tabs, headset_tabs.HeadsetTabs)
+        self.assertNotIsInstance(mouse.tabs, headset_tabs.HeadsetTabs)
+        self.assertTrue(headset.tabs.isVisible())
+        self.assertGreater(headset.tabs.y(), headset.card.y())  # tabs sit below the card
+        self.assertIsNone(headset.card.profile_box)
+        # a rescan and a new discovery keep the tabs and the open tab
+        tabs = headset.tabs
+        tabs.setCurrentIndex(1)
+        readings = [reading("A50 X", 81, pid=0x0B0B, source="astro_a50x"),
+                    reading(REF.name, 97, pid=0xC54D, source="hidpp")]
+        w.show_readings(readings)
+        self.discover_bases([BASE])
+        self.assertIs(w.columns()[0].tabs, tabs)
+        self.assertEqual(tabs.currentIndex(), 1)
+        # another device of another source never gets them
+        w.show_readings([readings[0], reading("Keyboard", 50, pid=1, source="kernel"), readings[1]])
+        self.assertIsInstance(w.columns()[0].tabs, headset_tabs.HeadsetTabs)
+        self.assertIsNone(w.columns()[1].tabs)
+        # the base is gone: its column keeps the card only, and gets the tabs back with the base
+        self.discover_bases([])
+        self.assertIsNone(w.columns()[0].tabs)
+        self.discover_bases([BASE])
+        self.assertIsInstance(w.columns()[0].tabs, headset_tabs.HeadsetTabs)
+
+    def test_headset_tabs_show_the_stored_value(self):
+        w = self.make()
+        self.headsets.store.set_headset_value(headset_service.HEADSET_KEY, "brightness", 75)
+        self.shown(w, [reading("A50 X", 82, pid=0x0B0B, source="astro_a50x")])
+        self.discover_bases([BASE])
+        tabs = w.columns()[0].tabs
+        self.assertEqual(tabs.groups["brightness"].checkedId(), 75)
+        self.assertEqual(tabs.groups["sidetone"].checkedId(), -1)
+
+    def test_a_rebuilt_headset_column_starts_from_the_confirmed_value(self):
+        w, mice = self.headset_window()
+        tabs = w.columns()[0].tabs
+        answers = []
+        self.headsets.changed.connect(answers.append)
+        tabs.groups["sidetone"].button(2).click()
+        self.assertTrue(wait_for(self.app, lambda: answers))
+        mice.mice.emit([])  # the mouse is gone: every column is built again
+        tabs = w.columns()[0].tabs
+        self.assertEqual(tabs.groups["sidetone"].checkedId(), 2)
+        self.assertEqual(tabs.values["sidetone"].text(),
+                         "The base station does not report this value. Shown is the value last set in TuxGear.")
+
+    def test_keyboard_order_nav_headset_tabs_mouse_refresh(self):
+        w, _ = self.headset_window()
+        headset, mouse = w.columns()
+        sidetone = headset.tabs.groups["sidetone"].buttons()
+        chain = self.tab_stops(w)
+        self.assertEqual(chain[:2 + len(sidetone)], [w.nav, headset.tabs.tabBar(), *sidetone])
+        self.assertEqual(chain[2 + len(sidetone):4 + len(sidetone)], [mouse.card.profile_box, mouse.tabs.tabBar()])
+        self.assertEqual(chain[-1], w.refresh_button)
+        headset.tabs.setCurrentIndex(1)  # the shown tab's options follow its tab bar
+        brightness = headset.tabs.groups["brightness"].buttons()
+        self.assertEqual(self.tab_stops(w)[:2 + len(brightness)], [w.nav, headset.tabs.tabBar(), *brightness])
+
+    def test_headset_column_not_clipped_at_minimum_size_under_both_styles(self):
+        previous = self.app.style().name()
+        self.addCleanup(QApplication.setStyle, previous)
+        for style in ("Fusion", "Breeze"):
+            if style not in QStyleFactory.keys():
+                continue
+            for lang in ("en_US.UTF-8", "de_DE.UTF-8"):
+                with self.subTest(style=style, lang=lang):
+                    QApplication.setStyle(style)
+                    os.environ["LC_ALL"] = lang
+                    w, _ = self.headset_window(width=520, height=360)
+                    self.headsets.store.set_headset_value(headset_service.HEADSET_KEY, "sidetone", 3)
+                    self.discover_bases([BASE])  # one value known (with the hint), one unknown
+                    self.assertEqual(w.width(), 520)
+                    self.assertEqual(w.overview.horizontalScrollBar().maximum(), 0)
+                    headset = w.columns()[0]
+                    self.assertLessEqual(headset.geometry().right(), w.overview.viewport().width())
+                    self.assertLessEqual(headset.minimumSizeHint().width(), window.PANEL_MIN_WIDTH)
+                    for i in range(headset.tabs.count()):
+                        headset.tabs.setCurrentIndex(i)
+                        self.app.processEvents()
+                        for child in headset.tabs.currentWidget().findChildren(QWidget):
+                            if child.isVisible():  # a set minimum width replaces the hint, as in Qt's layouts
+                                need = child.minimumWidth() or child.minimumSizeHint().width()
+                                self.assertGreaterEqual(child.width(), need,
+                                                        (child, getattr(child, "text", lambda: "")()))
+
+    def test_rebuilt_columns_no_longer_listen_to_the_headset_service(self):
+        w, _ = self.headset_window()
+        tabs = w.columns()[0].tabs
+        self.discover_bases([])  # the base is gone: its column is rebuilt without tabs
+        self.app.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
+        self.app.processEvents()
+        self.assertTrue(sip.isdeleted(tabs))
+        # a slot on a deleted widget would raise (and abort the app under PyQt6)
+        self.headsets.changed.emit(headset_service.HeadsetState(BASE, 3, 50))
+        self.headsets.problem.emit(BASE.node, "late line")
+        self.assertIsNone(w.columns()[0].tabs)
+
+    # --- Audio tab ----------------------------------------------------------------------------
+
+    def audio_window(self, width=900, height=600, profiles=1):
+        """A50 X (base found, sound available with `profiles` surround profiles, Atmos first) and a mouse."""
+        store = make_store(self)
+        self.wav = add_atmos(self, store, profiles)
+        self.audio = FakeAudio()
+        self.sound = sound_service(self, store, self.audio)
+        mice = FakeMice(store)
+        w = self.make(mice, self.sound)
+        self.shown(w, [reading("A50 X", 82, charging=True, pid=0x0B0B, source="astro_a50x"),
+                       reading(REF.name, 98, pid=0xC54D, source="hidpp")], width=width, height=height)
+        mice.mice.emit([state()])
+        self.discover_bases([BASE])
+        refreshed(self.app, self.sound)
+        for _ in range(3):  # the bands go to one row after the first layout pass, then the scroll bar may go
+            self.app.processEvents()
+        return w
+
+    def tab_texts(self, tabs):
+        return [tabs.tabText(i) for i in range(tabs.count())] if tabs is not None else []
+
+    def test_audio_tab_comes_first_in_the_a50x_column_while_sound_is_available(self):
+        w = self.audio_window()
+        headset, mouse = w.columns()
+        self.assertEqual(self.tab_texts(headset.tabs), ["Audio", "Microphone", "Lighting"])
+        self.assertEqual(headset.tabs.currentIndex(), 0)
+        self.assertNotIn("Audio", self.tab_texts(mouse.tabs))
+        tabs = headset.tabs
+        self.sound.set_gain(0, 1.0)  # a new state with the same outputs keeps the column
+        self.app.processEvents()
+        self.assertIs(w.columns()[0].tabs, tabs)
+        self.audio.tools.discard("pactl")  # no longer available: the column is built without the tab
+        refreshed(self.app, self.sound)
+        self.assertEqual(self.tab_texts(w.columns()[0].tabs), ["Microphone", "Lighting"])
+        self.audio.tools.add("pactl")
+        refreshed(self.app, self.sound)
+        self.assertEqual(self.tab_texts(w.columns()[0].tabs), ["Audio", "Microphone", "Lighting"])
+        self.discover_bases([])  # the base is gone, the sound still works
+        self.assertEqual(self.tab_texts(w.columns()[0].tabs), ["Audio"])
+        self.assertNotIn("Audio", self.tab_texts(w.columns()[1].tabs))
+
+    def test_a_changed_profile_list_rebuilds_the_surround_row(self):
+        w = self.audio_window()
+        sonic = self.wav.with_name("second.wav")
+        sonic.write_bytes(wav())
+        self.sound.add_profile("Windows Sonic", str(sonic))
+        self.app.processEvents()
+        tab = w.columns()[0].tabs.sound_tab
+        self.assertEqual([b.text() for b in tab.outputs.buttons()], ["Dolby Atmos", "Windows Sonic", "EQ only", "Off"])
+
+    def test_keyboard_order_nav_audio_tab_controls(self):
+        w = self.audio_window()
+        tabs = w.columns()[0].tabs
+        tab, chain = tabs.sound_tab, self.tab_stops(w)
+        outputs = [b for b in tab.outputs.buttons() if b in chain]  # an exclusive group is one Tab stop or more
+        presets = [b for b in tab.presets.buttons() if b in chain]
+        self.assertTrue(outputs and presets)
+        expected = [w.nav, tabs.tabBar(), *outputs, *presets, tab.preamp, *tab.bands]
+        self.assertEqual(chain[:len(expected)], expected)
+
+    def test_audio_column_not_clipped_under_both_styles(self):
+        previous = self.app.style().name()
+        self.addCleanup(QApplication.setStyle, previous)
+        for style in ("Fusion", "Breeze"):
+            if style not in QStyleFactory.keys():
+                continue
+            for lang in ("en_US.UTF-8", "de_DE.UTF-8"):
+                for size in ((520, 360), (900, 600), (1400, 800)):
+                    with self.subTest(style=style, lang=lang, size=size):
+                        QApplication.setStyle(style)
+                        os.environ["LC_ALL"] = lang
+                        w = self.audio_window(*size)
+                        self.assertEqual(w.width(), size[0])
+                        self.assertEqual(w.overview.horizontalScrollBar().maximum(), 0)
+                        for column in w.columns():
+                            self.assertLessEqual(column.geometry().right(), w.overview.viewport().width())
+                            self.assertGreaterEqual(column.width(), column.minimumSizeHint().width())
+                        page = w.columns()[0].tabs.sound_tab
+                        for child in page.findChildren(QWidget):
+                            if child.isVisible():  # a set minimum width replaces the hint, as in Qt's layouts
+                                need = child.minimumWidth() or child.minimumSizeHint().width()
+                                self.assertGreaterEqual(child.width(), need,
+                                                        (child, getattr(child, "text", lambda: "")()))
+
+    def test_many_surround_profiles_fit_the_column(self):
+        previous = self.app.style().name()
+        self.addCleanup(QApplication.setStyle, previous)
+        for style in ("Fusion", "Breeze"):
+            if style not in QStyleFactory.keys():
+                continue
+            for lang in ("en_US.UTF-8", "de_DE.UTF-8"):
+                for profiles in (4, 5):
+                    for size in ((520, 360), (900, 600)):
+                        with self.subTest(style=style, lang=lang, profiles=profiles, size=size):
+                            QApplication.setStyle(style)
+                            os.environ["LC_ALL"] = lang
+                            w = self.audio_window(*size, profiles=profiles)
+                            self.assertEqual(len(w.columns()[0].tabs.sound_tab.outputs.buttons()), profiles + 2)
+                            self.assertEqual(w.overview.horizontalScrollBar().maximum(), 0)
+                            for column in w.columns():
+                                self.assertLessEqual(column.geometry().right(), w.overview.viewport().width())
+                            if size == (900, 600):
+                                self.assertEqual(self.per_row(w), 2)  # the mouse stays beside the headset
+
+    # --- Audio page ---------------------------------------------------------------------------
+
+    def test_audio_entry_sits_between_overview_and_profiles_while_sound_is_available(self):
+        w = self.audio_window()
+        self.assertEqual(self.nav_texts(w), ["Overview", "Audio", "Profiles", "Settings"])
+        self.assertIs(self.go(w, "Audio").widget(), w.sound_page)  # in a scroll area
+        self.audio.errors["pactl"] = subprocess.CalledProcessError(1, ["pactl"], "", "Connection refused\n")
+        refreshed(self.app, self.sound)  # a failed refresh is no answer: the entry and the page stay
+        self.assertEqual(self.nav_texts(w), ["Overview", "Audio", "Profiles", "Settings"])
+        self.assertIs(w.sections.currentWidget().widget(), w.sound_page)
+        del self.audio.errors["pactl"]
+        self.audio.tools.discard("pactl")  # no longer available: the entry goes, the overview comes back
+        refreshed(self.app, self.sound)
+        self.assertEqual(self.nav_texts(w), ["Overview", "Profiles", "Settings"])
+        self.assertIs(w.sections.currentWidget(), w.sections.widget(0))
+        w.nav.setFocus()
+        QTest.keyClick(w.nav, Qt.Key.Key_Down)  # the hidden entry is skipped
+        self.assertIs(w.sections.currentWidget(), w.profiles_page)
+        self.audio.tools.add("pactl")
+        refreshed(self.app, self.sound)
+        self.assertEqual(self.nav_texts(w), ["Overview", "Audio", "Profiles", "Settings"])
+        self.assertIs(w.sections.currentWidget(), w.profiles_page)  # coming back does not switch pages
+
+    def test_no_audio_entry_before_the_first_answer_or_without_a_sound_service(self):
+        self.assertEqual(self.nav_texts(self.make()), ["Overview", "Profiles", "Settings"])
+        store = make_store(self)
+        sound = sound_service(self, store, FakeAudio())
+        self.assertEqual(self.nav_texts(self.make(FakeMice(store), sound)), ["Overview", "Profiles", "Settings"])
+
+    def test_tab_reaches_the_audio_page_controls_after_the_nav(self):
+        w = self.audio_window()
+        self.go(w, "Audio")
+        page, chain = w.sound_page, self.tab_stops(w)
+        self.assertEqual(chain[0], w.nav)
+        self.assertEqual(chain[1], page.profiles)
+        self.assertTrue(set(chain[1:]) <= set(page.findChildren(QWidget)))
+
+    def test_audio_page_not_clipped_under_both_styles(self):
+        previous = self.app.style().name()
+        self.addCleanup(QApplication.setStyle, previous)
+        for style in ("Fusion", "Breeze"):
+            if style not in QStyleFactory.keys():
+                continue
+            for lang in ("en_US.UTF-8", "de_DE.UTF-8"):
+                for size in ((520, 360), (900, 600)):
+                    with self.subTest(style=style, lang=lang, size=size):
+                        QApplication.setStyle(style)
+                        os.environ["LC_ALL"] = lang
+                        w = self.audio_window(*size)
+                        w.sound.add_profile("Windows Sonic", str(self.wav))  # every group and line shown
+                        refreshed(self.app, self.sound)
+                        area = self.go(w, "Audio")
+                        for _ in range(3):
+                            self.app.processEvents()
+                        page = w.sound_page
+                        self.assertLessEqual(page.width(), area.viewport().width())
+                        self.assertGreaterEqual(page.height(), page.minimumSizeHint().height())  # scrolls instead
+                        for child in page.findChildren(QWidget):
+                            if child.isVisible():
+                                need = child.minimumWidth() or child.minimumSizeHint().width()
+                                self.assertGreaterEqual(child.width(), need,
+                                                        (child, getattr(child, "text", lambda: "")()))
+
+    def test_a_broken_profile_file_is_named_on_the_audio_page(self):
+        w = self.audio_window()
+        w.mice.store_error.emit("/x/profiles.json: invalid sound")
+        page = w.sound_page
+        self.assertFalse(page.store_error.isHidden())
+        self.assertIn("/x/profiles.json: invalid sound", page.store_error.text())

@@ -1,0 +1,134 @@
+# TuxGear
+
+Show the battery levels of Logitech devices on Linux.
+
+Linux has no G Hub. The kernel and Solaar already cover many HID++ devices, but there is no single place to see how much charge your Logitech mice, keyboards and headsets have left. TuxGear collects them in one window, one tray icon and one command line tool. For Logitech HID++ mice it also lets you change DPI, lift-off distance and analog button settings, and keep them in profiles. For the A50 X headset it sets the sidetone and the brightness of the base station.
+
+## Install
+
+```sh
+./install.sh
+```
+
+Run it as your normal user, not with `sudo`. The installer asks before every step that needs `sudo` (udev rule) or writes outside the install directory (autostart, application menu entry).
+
+Quit TuxGear before you run `./install.sh --uninstall`. It asks before removing each part: the program, the udev rule, the autostart file, the menu entry and the sound setup (`~/.config/pipewire/pipewire.conf.d/61-tuxgear-sound.conf`). The sound setup stays active until PipeWire restarts or you log in again. Your settings in `~/.config/tuxgear/` stay; delete that folder by hand if you no longer need them.
+
+Or install it yourself (needs [pipx](https://pipx.pypa.io/)):
+
+```sh
+pipx install '.[tray]'
+```
+
+Then install the [udev rule](#udev-rule) yourself. Without the `tray` extra there are no dependencies beyond Python 3.11 or newer.
+
+## Usage
+
+```sh
+tuxgear                 # battery of every detected device
+tuxgear --json          # the same as JSON, for scripts
+tuxgear app             # window and tray icon in one process
+tuxgear tray            # tray icon only (the window opens from the tray menu)
+tuxgear probe           # print device information for a bug report
+tuxgear --version       # print the version
+```
+
+`tuxgear app` and `tuxgear tray` share one running instance: starting either one again brings the existing window to the front instead of starting a second copy. If a TuxGear tray from an older version is still running, quit it from its menu and start it again.
+
+The window shows every found device side by side with its name, battery bar, status, verification level, source and USB ID. A device without a battery value gets a hint for the next step. More devices than fit scroll with the mouse wheel or PageUp, PageDown, Home and End. Closing the window hides it and the tray keeps running; "Quit" in the tray menu exits. The installer can add an application menu entry that runs `tuxgear app`; autostart still starts only the tray.
+
+`--experimental` (and the matching tray option, and the same switch on the Settings page) turns on experimental drivers. This version ships no experimental battery drivers. It does allow changing settings on mice that are not verified yet. Set `TUXGEAR_DEBUG=1` to print a debug log, for example when a device shows "no response".
+
+## Mouse settings and profiles
+
+The window has a sidebar with Overview, Profiles and Settings. The Overview shows one column per device. A mouse with adjustable settings has two tabs under its card:
+
+- DPI: up to five DPI stages (pick, add, remove, or change the value of the selected stage) and the lift-off distance (medium or high). The report rate is shown but not changed.
+- Analog buttons: actuation point, rapid trigger and haptics, for mice that have them.
+
+Until a mouse is verified (the PRO X2 SUPERSTRIKE is), changing settings needs "Experimental drivers". The [supported devices](#supported-devices) table lists the verified ones.
+
+Profiles are named sets of these settings, one list per mouse. The Profiles page creates a profile from the mouse's current values, renames, duplicates, deletes and activates profiles. "Mouse profile" is always the first entry. It means the mouse's own stored settings and is the way back: activating it, or deleting the active profile, returns the mouse to its own stored settings (onboard profile 1, with the analog button values it had when TuxGear first saw it). Profiles are stored in `~/.config/tuxgear/profiles.json`. A damaged file is never overwritten.
+
+Settings you apply live in the mouse's working memory and are lost when the mouse is switched off. With "Apply the profile when the mouse connects" turned on (Settings page), TuxGear applies the saved profile again each time the mouse connects. Without TuxGear the mouse uses its own stored profile.
+
+If Solaar runs at the same time, it resets the mouse to its own values when the mouse connects, so the two fight over the settings. The Settings page warns when it sees Solaar running.
+
+## Headset settings
+
+The A50 X column has two tabs under its card:
+
+- Microphone: the sidetone (what you hear of your own voice), Off or 1 to 6.
+- Lighting: the brightness of the base station, Off, 25 %, 50 %, 75 % or 100 %.
+
+TuxGear sends a value only when you click an option. It never sends a setting in the background or at start. The base station keeps both values itself, also after you switch the headset off and after you unplug the base.
+
+The base cannot tell TuxGear its current values. The window shows the value you last set in TuxGear and "unknown" until you set one. These values are stored in `~/.config/tuxgear/profiles.json`. If you change a setting somewhere else, the window does not notice. If the base does not confirm a change, the window says so and nothing is saved. The noise filter is not offered, because it could not be confirmed on the device. Reading the battery works as before.
+
+## Sound
+
+For the A50 X, TuxGear adds an Audio tab under the headset's card and an Audio page in the sidebar. Both show up only when the A50 X is found, its Game channel exists, and `pw-cli`, `pw-dump`, `pactl` and `systemctl` are installed.
+
+The Audio tab:
+
+- Surround: one button per surround profile, "EQ only" (the equalizer without surround) and "Off" (the Game channel as it is).
+- Equalizer: a preset (Neutral, Game, Movie, Music, Voice, Bass), the preamp (-15 to +3 dB) and ten bands from 32 Hz to 16 kHz (-12 to +12 dB). A change is heard when you let go of the slider. Moving a slider makes the preset "Custom".
+
+The Audio page:
+
+- Surround profiles: a name (up to 32 characters) and a WAV file of your own. The file must be a 14-channel HeSuVi file. TuxGear checks it and says why when it cannot use it, also when the file has gone missing later.
+- Exceptions: programs that keep their output when you switch the surround output. Discord is on the list by default.
+- Restart audio: a new, changed or removed surround profile needs a PipeWire restart. TuxGear asks first. The sound stops for a moment, and you restart Discord afterwards.
+
+TuxGear ships no HRIR files. Get 14-channel WAV files from the [HeSuVi project](https://sourceforge.net/projects/hesuvi/) or another source you trust. HeSuVi ships them in the `hrir/` folder inside its Windows installer (`HeSuVi_2.0.0.1.exe`), which you can extract with 7-Zip. Your settings are stored in `~/.config/tuxgear/profiles.json`. The sound setup is written to `~/.config/pipewire/pipewire.conf.d/61-tuxgear-sound.conf`. With `$XDG_CONFIG_HOME` set, both are in that folder instead of `~/.config`, as for PipeWire. PipeWire runs as a systemd user service: if `XDG_CONFIG_HOME` is set only in your shell or session and not in `systemctl --user show-environment`, PipeWire keeps reading `~/.config/pipewire` and does not load the TuxGear sound setup. [SECURITY.md](SECURITY.md) lists what runs and when.
+
+## udev rule
+
+Batteries the kernel reports need no rule. The A50 X driver, the HID++ fallback, the mouse settings and the headset settings talk to the device's hidraw node, which is usually only accessible to root; without the rule they show "no permission". `install.sh` offers to install the rule. To install it yourself:
+
+```sh
+sudo install -m 644 packaging/70-tuxgear.rules /etc/udev/rules.d/70-tuxgear.rules
+sudo udevadm control --reload
+sudo udevadm trigger --subsystem-match=hidraw
+```
+
+To remove it, delete `/etc/udev/rules.d/70-tuxgear.rules` and run the two `udevadm` commands again. Access that was already granted stays until you replug the device or log in again, also after uninstalling. Read [SECURITY.md](SECURITY.md) first: the rule also grants access to the keyboard and mouse input of devices paired to a listed receiver.
+
+## Supported devices
+
+| Device | VID:PID | Driver | Tier |
+| --- | --- | --- | --- |
+| Logitech A50 X (battery) | 046d:0b0b | astro_a50x | verified |
+| Logitech A50 X (sidetone and brightness) | 046d:0b0b | astro_a50x | verified |
+| Logitech PRO X2 SUPERSTRIKE (mouse settings: DPI stages, lift-off, analog buttons) | 046d:40bd via receiver 046d:c54d | hidpp mouse settings | verified |
+| Logitech HID++ 2.0 mice/keyboards (via kernel `power_supply` or the `hidpp` fallback) | 046d:c52b, c548, c54d, c539, c53a (receivers) | hidpp | documented |
+
+Devices the kernel already reports are read through `power_supply`. The PRO X2 SUPERSTRIKE on a Lightspeed receiver was read this way on the author's machine.
+
+Tiers: **verified** means tested on real hardware by the author, **documented** means implemented from public protocol documentation, **reported** means implemented from a user's report and not tested by the author.
+
+## Report a device
+
+Is your device missing or shows a wrong value? Run `tuxgear probe` and paste its output into a GitHub issue. The command sends nothing to devices and nothing anywhere else.
+
+## Known limitations
+
+- When a receiver exposes no hidraw node for its paired devices, the HID++ fallback reads only the first answering paired device and labels it with the receiver's name.
+- Each device call is capped at 0.25 s, so very slow devices may show "no response".
+- A hung device can delay process exit by a few seconds.
+- The tray needs a StatusNotifier host (GNOME needs the AppIndicator extension).
+- Without a system tray there is no Quit entry, so the window quits when it is closed.
+- Where hidraw nodes are not readable by the logged-in user, the status is "no permission"; the [udev rule](#udev-rule) fixes that. Devices the rule does not cover are not shown in that case.
+- Devices that are switched off or out of range show "no response".
+- Mouse settings only work on Logitech HID++ mice. The report rate is shown but not changed, because the tested mouse accepted the command without changing the rate. Lift-off offers medium and high only.
+- Headset settings cannot be read back from the base station, so the window may differ from the real value if you changed it elsewhere.
+- Mouse settings are lost when the mouse is switched off. TuxGear applies them again on the next connect, but only while it is running, "Apply the profile when the mouse connects" is on, a saved profile is active, and the mouse is verified or "Experimental drivers" is on.
+- Sound works only on the A50 X Game channel, with PipeWire. Without `pw-cli`, `pw-dump`, `pactl` or `systemctl` the Audio tab and page are hidden.
+- Changing the surround profiles needs a PipeWire restart, which cuts Discord's audio until you restart Discord.
+- TuxGear does not remap buttons or record macros. The PRO X2 SUPERSTRIKE has no HID++ feature to remap its own buttons, so this has to happen in the Linux input system: use [input-remapper](https://github.com/sezanzeb/input-remapper). TuxGear does not touch the input devices that input-remapper uses.
+
+See [SECURITY.md](SECURITY.md) for what TuxGear sends and writes to devices and what the udev rule grants.
+
+## License
+
+MIT. TuxGear is an independent project and is not affiliated with or endorsed by Logitech. Logitech and G HUB are trademarks of Logitech.
