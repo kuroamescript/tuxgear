@@ -6,7 +6,7 @@ from PyQt6 import sip
 from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QInputDialog, QLabel, QMenu, QMessageBox,
-                             QPushButton, QStyle, QToolButton, QVBoxLayout, QWidget)
+                             QPushButton, QStyle, QStyleOptionButton, QToolButton, QVBoxLayout, QWidget)
 
 from tuxgear.i18n import tr
 from tuxgear.profiles import Profile, ProfileStoreError, store_problem
@@ -262,20 +262,30 @@ class SettingsPage(QWidget):
         self.store_error.hide()
         self.udev_hint = tone(wrapping_label(
             tr("No permission rule for Logitech receivers is installed. Run install.sh, see README.")), "warn")
-        self.experimental = control(QCheckBox(tr("Experimental drivers")), tr("Experimental drivers"))
+        text = tr("Allow changes on untested devices")
+        self.experimental = control(QCheckBox(text), text)
         self.experimental.setChecked(scan.experimental)
         self.experimental.toggled.connect(scan.set_experimental)
         scan.experimental_changed.connect(self.experimental.setChecked)  # the tray's toggle; no echo, see service
-        self.auto_apply = control(QCheckBox(tr("Apply the profile when the mouse connects")),
-                                  tr("Apply the profile when the mouse connects"))
+        self.experimental_line = tone(wrapping_label(tr(
+            "TuxGear changes settings only on devices that were tested. Turn this on to try it on other models.")),
+            "muted")
+        self.experimental.setAccessibleDescription(self.experimental_line.text())
+        text = tr("Load the saved profile when the mouse connects")
+        self.auto_apply = control(QCheckBox(text), text)
         self.auto_apply.toggled.connect(self._auto_apply)
         self.solaar_hint = tone(wrapping_label(
             tr("Solaar is running and resets the mouse to its own values when it connects.")), "warn")
-        style = self.auto_apply.style()
-        # Lined up with the option's text: it explains why that option may not hold.
-        self.solaar_hint.setIndent(style.pixelMetric(QStyle.PixelMetric.PM_IndicatorWidth)
-                                   + style.pixelMetric(QStyle.PixelMetric.PM_CheckBoxLabelSpacing))
-        for w in (self.store_error, self.udev_hint, self.experimental, self.auto_apply, self.solaar_hint):
+        option = QStyleOptionButton()
+        self.auto_apply.initStyleOption(option)
+        # Lined up with the switch's text (where the style puts it, stylesheet included): each line explains the
+        # switch above it.
+        indent = self.auto_apply.style().subElementRect(QStyle.SubElement.SE_CheckBoxContents, option,
+                                                        self.auto_apply).left()
+        for line in (self.experimental_line, self.solaar_hint):
+            line.setIndent(indent)
+        for w in (self.store_error, self.udev_hint, self.experimental, self.experimental_line, self.auto_apply,
+                  self.solaar_hint):
             box.addWidget(w)
         box.addStretch()
         self._show_store()

@@ -22,7 +22,7 @@ ERROR = "#FF7A7A"
 
 FONT = "Fira Sans"
 TITLE_PX, NAME_PX, SECTION_PX, BODY_PX, SMALL_PX = 22, 17, 14, 13, 12
-SIDEBAR_WIDTH = 232
+SIDEBAR_WIDTH = 256  # room for a device name like "PRO X2 SUPERSTRIKE" beside its percent
 PAD = 24  # outer padding of the main area
 GAP = 16  # between panels
 CONTROL_PAD_X = 12  # side padding of buttons and options; widgets.option_button sizes its minimum from it
@@ -36,12 +36,17 @@ QToolTip {{ background: {RAISED}; color: {TEXT}; border: 1px solid {BORDER}; pad
 #sidebar {{ background: {SIDEBAR}; border-right: 1px solid {BORDER}; }}
 #wordmark {{ font-size: 20px; font-weight: 600; }}
 #tagline, #version {{ color: {MUTED}; font-size: {SMALL_PX}px; }}
-QListWidget#nav {{ background: transparent; border: none; outline: none; }}
+QListWidget#nav {{ background: transparent; border: none; outline: none; padding: 0; }}
 QListWidget#nav::item {{ color: {TEXT}; padding: 8px 10px; margin: 2px 0; border: 2px solid transparent;
                         border-radius: 8px; }}
 QListWidget#nav::item:hover {{ background: {RAISED}; }}
 QListWidget#nav::item:selected {{ background: {ACCENT_TINT}; color: {TEXT}; }}
 QListWidget#nav::item:focus {{ border-color: {ACCENT}; }}
+#sidebar QPushButton {{ background: transparent; border: 2px solid transparent; border-radius: 8px; padding: 8px 10px;
+                       text-align: left; }}
+#sidebar QPushButton:hover {{ background: {RAISED}; }}
+#sidebar QPushButton:pressed, #sidebar QPushButton:checked {{ background: {ACCENT_TINT}; }}
+#sidebar QPushButton:focus {{ border-color: {ACCENT}; padding: 8px 10px; }}
 
 #pageTitle {{ font-size: {TITLE_PX}px; font-weight: 600; }}
 #pageLine {{ color: {MUTED}; }}
@@ -70,6 +75,14 @@ QPushButton#link {{ background: transparent; border: none; color: {ACCENT}; padd
                    text-decoration: underline; }}
 QPushButton#link:hover {{ background: transparent; }}
 QPushButton#link:focus {{ border: 1px solid {ACCENT}; padding: 1px 0; border-radius: 4px; }}
+
+QToolButton {{ background: {RAISED}; color: {TEXT}; border: 1px solid {BORDER}; border-radius: 8px;
+               padding: 5px 10px; }}
+QToolButton:hover {{ background: {BORDER}; }}
+QToolButton:pressed {{ background: {ACCENT_TINT}; }}
+QToolButton:focus {{ border: 2px solid {ACCENT}; padding: 4px 9px; }}
+QToolButton:disabled {{ background: transparent; color: {DISABLED}; }}
+QToolButton::menu-indicator {{ image: none; width: 0; }}
 
 QComboBox, QSpinBox, QLineEdit {{ background: {RAISED}; color: {TEXT}; border: 1px solid {BORDER};
                                  border-radius: 8px; padding: 5px 10px; min-height: 20px;

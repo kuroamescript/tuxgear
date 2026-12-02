@@ -35,6 +35,7 @@ class ThemeTest(unittest.TestCase):
             for background in backgrounds:
                 self.assertGreaterEqual(contrast(text, background), 4.5, (text, background))
         self.assertGreaterEqual(contrast(theme.TEXT, theme.ACCENT_TINT), 4.5)  # the active nav row, tab and option
+        self.assertGreaterEqual(contrast(theme.WARN, theme.ACCENT_TINT), 4.5)  # a low battery on the selected entry
         self.assertGreaterEqual(contrast(theme.TEXT, theme.BORDER), 4.5)  # a hovered button
         for background in (theme.SURFACE, theme.RAISED, theme.WINDOW):  # the focus ring and slider fill
             self.assertGreaterEqual(contrast(theme.ACCENT, background), 3.0, background)

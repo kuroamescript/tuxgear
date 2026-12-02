@@ -16,7 +16,7 @@ from tuxgear.mouse_tabs import build_mouse_settings
 from tuxgear.pages import ProfileRow, action_button
 from tuxgear.sound_tab import outputs
 from tuxgear.tray import status_label, tier_label, battery_text
-from tuxgear.widgets import control, new_form, tone, wrapping_label
+from tuxgear.widgets import control, focus_stops, new_form, tone, wrapping_label
 
 STATUS_COLOURS = {"ok": theme.OK, "no_response": theme.WARN, "no_permission": theme.ERROR, "disabled": theme.DISABLED}
 
@@ -29,7 +29,7 @@ def status_hint(r: Reading) -> str:
     if r.status == "no_permission":
         return tr("No permission to open the device. Install the udev rule, see README.")
     if r.status == "no_response":
-        return tr("The device did not answer. Switch it on, wake it and refresh.")
+        return tr("The device did not answer. Switch it on, wake it and search again.")
     if r.status == "disabled":
         return untested_note()
     return ""
@@ -136,6 +136,7 @@ class DevicePage(QWidget):
                  on_setup_surround=None, details_open: bool = False) -> None:
         super().__init__()
         self.reading, self.scan = reading, scan
+        self.key, self.kind = device_key(reading, mouse), device_kind(reading, mouse)
         self.unit_id = mouse.ref.unit_id if mouse is not None else None
         self.node = headset.ref.node if headset is not None else None
         self.audio = outputs(sound_state) if sound_state is not None else None
@@ -167,7 +168,7 @@ class DevicePage(QWidget):
             self.settings = build_headset_settings(headset, headsets, sound_state, sound, on_setup_surround)
         if self.settings is not None:
             self._box.addWidget(self.settings)
-        self._box.addStretch(1)  # a short page (header only) keeps the details toggle right under it
+        self._box.addStretch(1)  # the details toggle sits at the bottom of the page, however short the page
         self.details_button = control(QToolButton(), tr("Technical details"))
         self.details_button.setText(tr("Technical details"))
         self.details_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
@@ -184,6 +185,16 @@ class DevicePage(QWidget):
         self._show_details(details_open)
         self._box.addWidget(self.details_button, 0, Qt.AlignmentFlag.AlignLeft)
         self._box.addWidget(self.details)
+
+    def tab_chain(self) -> list[QWidget]:
+        """The page's Tab stops in reading order. The note's button and the profile row are named: a button made
+        later (a rescan brings the note back) comes last in the widget tree."""
+        chain = [self.allow_button] if self.allow_button is not None else []
+        if self.profile_row is not None:  # named: the row's own chain does not start at the row
+            chain += [self.profile_row.combo, self.profile_row.menu_button]
+        if self.settings is not None:
+            chain += focus_stops(self.settings)
+        return chain + [self.details_button]
 
     def title(self) -> str:
         return self.header.name.text()
@@ -221,9 +232,14 @@ class DevicePage(QWidget):
         self.untested_note = tone(wrapping_label(untested_note()), "warn")
         self._notes.addWidget(self.untested_note)
         if self.scan is not None:  # the existing experimental switch: the next scan reads and rebuilds the page
-            self.allow_button = action_button("object-unlocked", tr("Allow changes"),
-                                              lambda: self.scan.set_experimental(True))
+            self.allow_button = action_button("object-unlocked", tr("Allow changes"), self._allow)
             self._notes.addWidget(self.allow_button, 0, Qt.AlignmentFlag.AlignLeft)
+
+    def _allow(self) -> None:
+        if self.scan.experimental:  # on already, the device was still locked at the last scan: look again
+            self.scan.refresh()
+        else:
+            self.scan.set_experimental(True)
 
     def _show_details(self, on: bool) -> None:
         self.details_button.setArrowType(Qt.ArrowType.DownArrow if on else Qt.ArrowType.RightArrow)

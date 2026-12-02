@@ -392,6 +392,21 @@ class SettingsPageTest(unittest.TestCase):
         action = next(a for a in t.menu.actions() if a.text() == "Experimental drivers")
         self.assertTrue(action.isChecked())
 
+    def test_switch_texts_and_the_line_under_the_untested_switch(self):
+        page, _, _ = self.make()
+        line = "TuxGear changes settings only on devices that were tested. Turn this on to try it on other models."
+        self.assertEqual(page.experimental.text(), "Allow changes on untested devices")
+        self.assertEqual(page.experimental.accessibleName(), "Allow changes on untested devices")
+        self.assertEqual(page.experimental_line.text(), line)
+        self.assertEqual(page.experimental.accessibleDescription(), line)  # read with the switch
+        self.assertTrue(page.experimental_line.wordWrap())
+        self.assertGreater(page.experimental_line.y(), page.experimental.y())  # right under its switch
+        self.assertLess(page.experimental_line.y(), page.auto_apply.y())
+        self.assertEqual(page.experimental_line.indent(), page.solaar_hint.indent())  # lined up with the text
+        self.assertGreater(page.experimental_line.indent(), 0)
+        self.assertEqual(page.auto_apply.text(), "Load the saved profile when the mouse connects")
+        self.assertEqual(page.auto_apply.accessibleName(), "Load the saved profile when the mouse connects")
+
     def test_set_experimental_emits_only_on_change(self):
         scan = service.ScanService(scan=lambda experimental: [])
         seen = []
@@ -525,8 +540,11 @@ class PagesAccessibilityTest(unittest.TestCase):
 
         self.assertEqual(profiles.menu_button.accessibleName(), "Profilaktionen")
         self.assertEqual(profiles.combo.itemText(0), "Profil der Maus")
-        self.assertEqual(settings.experimental.text(), "Experimentelle Treiber")
-        self.assertEqual(settings.auto_apply.text(), "Profil beim Verbinden anwenden")
+        self.assertEqual(settings.experimental.text(), "Ungetestete Geräte ändern erlauben")
+        self.assertEqual(settings.experimental_line.text(),
+                         "TuxGear ändert Einstellungen nur an getesteten Geräten. Schalte das ein, um es mit anderen "
+                         "Modellen zu versuchen.")
+        self.assertEqual(settings.auto_apply.text(), "Gespeichertes Profil laden, wenn sich die Maus verbindet")
         self.assertEqual(pages.store_problem("/p.json: kaputt", unreadable=False),
                          "Profile können nicht gespeichert werden: /p.json: kaputt. TuxGear ändert diese Datei "
                          "nicht. Datei reparieren oder entfernen, dann TuxGear neu starten.")

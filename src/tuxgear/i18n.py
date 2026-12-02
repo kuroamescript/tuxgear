@@ -21,11 +21,12 @@ STRINGS: dict[str, str] = {
     "Reading devices …": "Lese Geräte …",
     "No Logitech device found. Connect a device or run \"tuxgear probe\".":
         "Kein Logitech-Gerät gefunden. Gerät anschließen oder „tuxgear probe“ ausführen.",
-    "Try again with Refresh.": "Mit Aktualisieren erneut versuchen.",
+    "Try again with Search again.": "Mit Neu suchen erneut versuchen.",
+    "Search again": "Neu suchen",
     "No permission to open the device. Install the udev rule, see README.":
         "Keine Berechtigung zum Öffnen des Geräts. udev-Regel installieren, siehe README.",
-    "The device did not answer. Switch it on, wake it and refresh.":
-        "Das Gerät hat nicht geantwortet. Einschalten, aufwecken und aktualisieren.",
+    "The device did not answer. Switch it on, wake it and search again.":
+        "Das Gerät hat nicht geantwortet. Einschalten, aufwecken und neu suchen.",
     "This model has not been tested with TuxGear. Changes are blocked until you allow them.":
         "Dieses Modell wurde mit TuxGear nicht getestet. Änderungen sind gesperrt, bis du sie erlaubst.",
     "Allow changes": "Änderungen erlauben",
@@ -34,7 +35,6 @@ STRINGS: dict[str, str] = {
     "untested": "ungetestet",
     "Report rate": "Abtastrate",
     "Battery": "Akku",
-    "Status": "Status",
     "Verification": "Prüfstufe",
     "Source": "Quelle",
     "USB ID": "USB-ID",
@@ -71,8 +71,6 @@ STRINGS: dict[str, str] = {
     "TuxGear does not send this command ({error}).": "TuxGear sendet diesen Befehl nicht ({error}).",
     "The mouse sent a value TuxGear cannot use ({error}).":
         "Die Maus hat einen Wert gesendet, den TuxGear nicht verwenden kann ({error}).",
-    "Pages": "Bereiche",
-    "Overview": "Übersicht",
     "Settings": "Einstellungen",
     "Connected": "Verbunden",
     "The mouse does not answer. Switch it on or move it.":
@@ -114,7 +112,11 @@ STRINGS: dict[str, str] = {
     "Nothing was changed: the profile was removed meanwhile or the name is taken.":
         "Es wurde nichts geändert: Das Profil wurde inzwischen entfernt oder der Name ist vergeben.",
     "There is already a profile \"{name}\".": "Es gibt schon ein Profil „{name}“.",
-    "Apply the profile when the mouse connects": "Profil beim Verbinden anwenden",
+    "Load the saved profile when the mouse connects": "Gespeichertes Profil laden, wenn sich die Maus verbindet",
+    "Allow changes on untested devices": "Ungetestete Geräte ändern erlauben",
+    "TuxGear changes settings only on devices that were tested. Turn this on to try it on other models.":
+        "TuxGear ändert Einstellungen nur an getesteten Geräten. Schalte das ein, um es mit anderen Modellen zu "
+        "versuchen.",
     "Profiles cannot be saved: {error}. TuxGear does not change this file. Fix or remove it, then restart "
     "TuxGear.": "Profile können nicht gespeichert werden: {error}. TuxGear ändert diese Datei nicht. "
                 "Datei reparieren oder entfernen, dann TuxGear neu starten.",
@@ -160,7 +162,6 @@ STRINGS: dict[str, str] = {
     "The name or file path contains characters TuxGear cannot save.":
         "Der Name oder Dateipfad enthält Zeichen, die TuxGear nicht speichern kann.",
     "Enter a name for the surround profile.": "Einen Namen für das Raumklang-Profil eingeben.",
-    "Audio": "Audio",
     "Surround": "Raumklang",
     "Own values": "Eigene Werte",
     "Set up surround": "Raumklang einrichten",
@@ -205,10 +206,6 @@ STRINGS: dict[str, str] = {
         "Raumklang-Profil „{name}“ entfernen? Die WAV-Datei bleibt erhalten.",
     "Logitech devices on Linux": "Logitech-Geräte unter Linux",
     "Version {version}": "Version {version}",
-    "Battery, status and settings of each connected device.":
-        "Akku, Status und Einstellungen jedes verbundenen Geräts.",
-    "Surround profiles of the A50 X and programs that keep their output.":
-        "Raumklang-Profile der A50 X und Programme, die ihre Ausgabe behalten.",
     "Driver options and when profiles are applied.": "Treiber-Optionen und wann Profile angewendet werden.",
 }
 

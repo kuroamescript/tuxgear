@@ -140,6 +140,13 @@ def wheel_needs_focus(widget):
     return widget
 
 
+def focus_stops(part: QWidget) -> list[QWidget]:
+    """The widgets inside `part` that Tab can reach, in layout order. Read from the widget tree, not the focus chain:
+    setTabOrder moves a part's children away from the part, so a second walk along the chain would miss them."""
+    return [w for w in part.findChildren(QWidget)  # depth first, each parent's children in the order they were added
+            if w.focusPolicy() & Qt.FocusPolicy.TabFocus and w.focusProxy() is None]  # Qt's Tab skips proxies
+
+
 def add_row(form: QFormLayout, text: str, field: QWidget) -> None:
     label = QLabel(text)
     label.setBuddy(field)  # labelled-by relation for screen readers

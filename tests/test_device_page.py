@@ -96,7 +96,7 @@ class DevicePageTest(unittest.TestCase):
         def hint(status):
             return device_page.status_hint(reading(percent=None, status=status))
         self.assertEqual(hint("no_permission"), "No permission to open the device. Install the udev rule, see README.")
-        self.assertEqual(hint("no_response"), "The device did not answer. Switch it on, wake it and refresh.")
+        self.assertEqual(hint("no_response"), "The device did not answer. Switch it on, wake it and search again.")
         self.assertEqual(hint("disabled"), NOTE)  # the tray-menu wording is gone
         self.assertNotIn("Disabled. Turn on experimental drivers in the tray menu.", i18n.STRINGS)
         self.assertEqual(device_page.status_hint(reading()), "")
@@ -107,6 +107,7 @@ class DevicePageTest(unittest.TestCase):
         os.environ["LC_ALL"] = "de_DE.UTF-8"
         for status, text in english.items():
             self.assertNotIn(hint(status), ("", text))
+        self.assertEqual(hint("no_response"), "Das Gerät hat nicht geantwortet. Einschalten, aufwecken und neu suchen.")
 
     def test_device_kind_and_key(self):
         self.assertEqual(device_page.device_kind(reading(source="astro_a50x"), None), "headset")
@@ -114,6 +115,11 @@ class DevicePageTest(unittest.TestCase):
         self.assertEqual(device_page.device_kind(reading(), None), "")
         self.assertEqual(device_page.device_key(mouse_reading(), state()), REF.unit_id)
         self.assertEqual(device_page.device_key(reading("A50 X"), None), "A50 X")
+        page = self.mouse_page()
+        self.assertEqual((page.key, page.kind), (REF.unit_id, "mouse"))
+        page = self.page(reading("A50 X", source="astro_a50x"))
+        self.assertEqual((page.key, page.kind), ("A50 X", "headset"))
+        self.assertEqual(self.page(reading("Keyboard")).kind, "")
 
     # --- header ---------------------------------------------------------------------------------
 
@@ -136,7 +142,7 @@ class DevicePageTest(unittest.TestCase):
         page = self.page(reading("A50 X", None, status="no_response"))
         self.assertIsNone(page.findChild(QProgressBar))
         self.assertEqual(page.header.status.text(), "no response")  # beside the dot, under the name
-        hint = "The device did not answer. Switch it on, wake it and refresh."
+        hint = "The device did not answer. Switch it on, wake it and search again."
         self.assertIn(hint, self.texts(page.header))
         self.assertNotIn(hint, self.texts(self.page(reading("Mouse", 60))))
         self.assertEqual(self.page(reading("A50 X", 70)).header.status.text(), "Connected")
@@ -187,7 +193,7 @@ class DevicePageTest(unittest.TestCase):
     # --- notes ----------------------------------------------------------------------------------
 
     def test_untested_note_and_allow(self):
-        scan = mock.Mock()
+        scan = mock.Mock(experimental=False)
         page = self.mouse_page(state(writable=False), scan=scan)
         self.assertIn(NOTE, self.texts(page))
         self.assertNotIn("Changing settings needs Experimental drivers for this mouse.", self.texts(page))
@@ -207,8 +213,16 @@ class DevicePageTest(unittest.TestCase):
         self.assertIn(NOTE, self.texts(page))
         self.assertIsNone(page.allow_button)
 
+    def test_allow_changes_again_searches_again(self):
+        # the switch is on already (the mouse was still read-only at the last scan): a click looks again
+        scan = mock.Mock(experimental=True)
+        page = self.mouse_page(state(writable=False), scan=scan)
+        page.allow_button.click()
+        scan.refresh.assert_called_once_with()
+        scan.set_experimental.assert_not_called()
+
     def test_disabled_reading_shows_note(self):
-        page = self.page(reading("Keyboard", None, status="disabled"), scan=mock.Mock())
+        page = self.page(reading("Keyboard", None, status="disabled"), scan=mock.Mock(experimental=False))
         self.assertEqual(self.texts(page).count(NOTE), 1)  # the status hint is the note: said once
         self.assertIsNotNone(page.allow_button)
         page.allow_button.click()
