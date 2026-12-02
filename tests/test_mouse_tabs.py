@@ -22,6 +22,7 @@ except ImportError:
     mouse_tabs = None
 
 from tuxgear.profiles import Analog, ProfileStore
+from tests.test_headset_tabs import check_group_keyboard
 from tests.test_hidpp_mouse import REF, profile
 
 UID = REF.unit_id
@@ -446,6 +447,12 @@ class MouseTabsTest(unittest.TestCase):
                          ["Actuation point", "Actuation point"])
         self.assertEqual(self.buddy(tabs, "Actuation point").text(), "5")
 
+    def test_option_groups_are_reachable_by_keyboard(self):
+        self.active(dpi_stages=(400, 1600), active_stage=1)
+        tabs = self.build()
+        for group in (tabs.stage_group, tabs.lod_group):
+            check_group_keyboard(self, group)
+
     def test_every_control_has_accessible_name_label_buddy_and_pointer_cursor(self):
         self.active(dpi_stages=(400, 1600), active_stage=1)
         tabs = self.build()
@@ -455,10 +462,8 @@ class MouseTabsTest(unittest.TestCase):
         for w in controls:
             self.assertTrue(w.accessibleName(), w)
             self.assertEqual(w.cursor().shape(), Qt.CursorShape.PointingHandCursor, w.accessibleName())
-            # Qt's roving Tab stop: once the window focuses one option, the others of its group leave the Tab order.
-            option = isinstance(w, QAbstractButton) and w.group()
-            reachable = Qt.FocusPolicy.ClickFocus if option else Qt.FocusPolicy.TabFocus
-            self.assertTrue(w.focusPolicy() & reachable, w.accessibleName())
+            if not (isinstance(w, QAbstractButton) and w.group()):  # options: see check_group_keyboard
+                self.assertTrue(w.focusPolicy() & Qt.FocusPolicy.TabFocus, w.accessibleName())
             if not isinstance(w, QAbstractButton):
                 self.assertIn(w, buddies, w.accessibleName())  # a visible label names it
         self.assertEqual(tabs.remove_button.accessibleName(), "Remove stage")

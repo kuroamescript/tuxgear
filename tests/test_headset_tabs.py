@@ -35,6 +35,26 @@ def wait_for(app, cond, timeout=3.0):
     return False
 
 
+def check_group_keyboard(test, group):
+    """Qt's radio-group model: Tab reaches the group (some option is a Tab stop); once one option has focus it is
+    the group's only Tab stop, and the arrow keys reach another option of the group."""
+    buttons = [b for b in group.buttons() if not b.isHidden()]
+    test.assertGreaterEqual(len(buttons), 2)
+    entry = next((b for b in buttons if b.focusPolicy() & Qt.FocusPolicy.TabFocus), None)
+    test.assertIsNotNone(entry, "no option can be reached with Tab")
+    entry.window().activateWindow()
+    entry.setFocus()
+    test.assertTrue(entry.hasFocus())
+    stops = [b for b in buttons if b.focusPolicy() & Qt.FocusPolicy.TabFocus]
+    test.assertEqual(stops, [entry])
+    for key in (Qt.Key.Key_Right, Qt.Key.Key_Down):
+        QTest.keyClick(entry, key)
+        focus = QApplication.focusWidget()
+        if focus in buttons and focus is not entry:
+            return
+    test.fail("no arrow key moves focus to another option of the group")
+
+
 def found_service(test, store, base, refs=(REF,)):
     """A real HeadsetService that has found `refs` (the fake base answers instead of a device)."""
     svc = hs.HeadsetService(store, find=lambda: list(refs), transport=base)
@@ -122,7 +142,12 @@ class HeadsetSettingsTest(unittest.TestCase):
         for b in tabs.findChildren(QPushButton):
             self.assertTrue(b.isCheckable())
             self.assertEqual(b.cursor().shape(), Qt.CursorShape.PointingHandCursor)
-            self.assertTrue(b.focusPolicy() & Qt.FocusPolicy.ClickFocus)  # Qt's roving Tab stop: one per group
+
+    def test_option_groups_are_reachable_by_keyboard(self):
+        tabs = self.build({"brightness": 50})
+        for key, group in tabs.groups.items():
+            with self.subTest(key=key):
+                check_group_keyboard(self, group)
 
     def test_german_texts(self):
         os.environ["LC_ALL"] = "de_DE.UTF-8"
