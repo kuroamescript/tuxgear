@@ -52,11 +52,11 @@ class DocsTest(unittest.TestCase):
         self.assertIn("Solaar", text)
         self.assertIn("profiles.json", text)
 
-    def test_changelog_unreleased_has_entries(self):
+    def test_changelog_first_release_lists_writes_and_security(self):
         text = read("CHANGELOG.md")
-        unreleased = re.search(r"## \[Unreleased\](.*?)(?=\n## \[|\Z)", text, re.S).group(1)
-        self.assertIn("### Changed", unreleased)
-        self.assertIn("### Security", unreleased)
+        first = re.search(r"## \[0\.1\.0\][^\n]*\n(.*?)(?=\n## \[|\Z)", text, re.S).group(1)
+        self.assertIn("### Changed", first)
+        self.assertIn("### Security", first)
 
     def test_security_names_sound_conf_and_restart_command(self):
         text = read("SECURITY.md")

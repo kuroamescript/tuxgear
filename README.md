@@ -4,6 +4,8 @@ Show the battery levels of Logitech devices on Linux.
 
 Linux has no G Hub. The kernel and Solaar already cover many HID++ devices, but there is no single place to see how much charge your Logitech mice, keyboards and headsets have left. TuxGear collects them in one window, one tray icon and one command line tool. For Logitech HID++ mice it also lets you change DPI, lift-off distance and analog button settings, and keep them in profiles. For the A50 X headset it sets the sidetone, the microphone noise filter and the brightness of the base station.
 
+![The TuxGear window: an A50 X headset and a PRO X2 SUPERSTRIKE mouse side by side, with battery, status and their settings](.github/screenshot.png)
+
 ## Install
 
 ```sh

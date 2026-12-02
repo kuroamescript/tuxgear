@@ -6,6 +6,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-02
+
 ### Added
 - A50 X, Audio tab (the first tab under the headset's card, shown when PipeWire runs and the A50 X Game channel is found): switch between your surround profiles, "EQ only" (equalizer without surround) and "Off" (the Game channel as it is). Pick an equalizer preset (Neutral, Game, Movie, Music, Voice, Bass) or set the ten bands from 32 Hz to 16 kHz yourself (−12 to +12 dB in 0.5 dB steps) and the preamp (−15 to +3 dB); moving a slider makes it "Custom". A change is heard as soon as you let go of the slider, without restarting the audio. While a surround profile is on, a line reminds you to pick 7.1 or surround output in games, not headphones. If the audio system refuses a change, the slider goes back and a line above says why.
 - A50 X, Audio page in the sidebar (between Overview and Profiles, shown together with the Audio tab): add surround profiles from your own HeSuVi WAV files (14 channels, names up to 32 characters), give a profile another file or remove it, and edit the exceptions, the programs that keep their output when you switch the surround output (Discord by default). A name or file that cannot be used is explained on the page, also for a stored profile whose file is gone. When a change needs it, "Restart audio" restarts PipeWire after you confirm: the sound stops for a moment, and Discord needs a restart afterwards.
