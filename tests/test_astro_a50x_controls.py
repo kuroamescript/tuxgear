@@ -33,6 +33,10 @@ class FrameTest(unittest.TestCase):
             (c.set_sidetone, 0x09, 0, "020c0600" "091c01ff00"),
             (c.set_sidetone, 0x09, 3, "020c0600" "091c01ff03"),
             (c.set_sidetone, 0x09, 6, "020c0600" "091c01ff06"),
+            (c.set_noise_gate, 0x14, 0, "020c0400" "141c00"),
+            (c.set_noise_gate, 0x14, 1, "020c0400" "141c01"),
+            (c.set_noise_gate, 0x14, 2, "020c0400" "141c02"),
+            (c.set_noise_gate, 0x14, 4, "020c0400" "141c04"),
         ]
         for fn, cmd, v, hexs in cases:
             with self.subTest(fn=fn.__name__, v=v):
@@ -43,12 +47,15 @@ class FrameTest(unittest.TestCase):
     def test_levels(self):
         self.assertEqual(c.SIDETONE_LEVELS, (0, 1, 2, 3, 4, 5, 6))
         self.assertEqual(c.BRIGHTNESS_LEVELS, (0, 25, 50, 75, 100))
+        self.assertEqual(c.NOISE_GATE_LEVELS, (0, 1, 2, 4))  # Off, Night, Home, Tournament
+        self.assertEqual(tuple(c.WRITE_ALLOWED[c.NOISE_GATE]), c.NOISE_GATE_LEVELS)
 
 
 class SafetyTest(unittest.TestCase):
     def test_refused_before_sending(self):
-        for cmd, v in [(0x14, 1), (0x0F, 101), (0x09, 7), (0x09, -1), (0x0F, -1),
-                        (0x0F, 3.0), (0x09, True), (15.0, 50)]:
+        # 0x14 3 is undocumented and 5 unknown; the base acknowledges both, so the allow list is the only guard
+        for cmd, v in [(0x15, 1), (0x0F, 101), (0x09, 7), (0x09, -1), (0x0F, -1), (0x14, 3), (0x14, 5),
+                        (0x14, -1), (0x14, True), (0x0F, 3.0), (0x09, True), (15.0, 50)]:
             with self.subTest(cmd=cmd, v=v):
                 lk, sent = link(ack(0x0F))
                 with self.assertRaises(c.CommandRefused):
@@ -72,6 +79,9 @@ class SafetyTest(unittest.TestCase):
         lk, _ = link(ack(0x09))
         with self.assertRaises(c.NoAck):
             c.set_brightness(lk, 50)
+        lk, _ = link(ack(0x0F))
+        with self.assertRaises(c.NoAck):
+            c.set_noise_gate(lk, 2)
 
     def test_ack_accepted_amid_pushes(self):
         # The fake transport applies the matcher, so a push before the ack is skipped like on the real node.

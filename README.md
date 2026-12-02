@@ -2,7 +2,7 @@
 
 Show the battery levels of Logitech devices on Linux.
 
-Linux has no G Hub. The kernel and Solaar already cover many HID++ devices, but there is no single place to see how much charge your Logitech mice, keyboards and headsets have left. TuxGear collects them in one window, one tray icon and one command line tool. For Logitech HID++ mice it also lets you change DPI, lift-off distance and analog button settings, and keep them in profiles. For the A50 X headset it sets the sidetone and the brightness of the base station.
+Linux has no G Hub. The kernel and Solaar already cover many HID++ devices, but there is no single place to see how much charge your Logitech mice, keyboards and headsets have left. TuxGear collects them in one window, one tray icon and one command line tool. For Logitech HID++ mice it also lets you change DPI, lift-off distance and analog button settings, and keep them in profiles. For the A50 X headset it sets the sidetone, the microphone noise filter and the brightness of the base station.
 
 ## Install
 
@@ -58,12 +58,14 @@ If Solaar runs at the same time, it resets the mouse to its own values when the 
 
 The A50 X column has two tabs under its card:
 
-- Microphone: the sidetone (what you hear of your own voice), Off or 1 to 6.
+- Microphone: the sidetone (what you hear of your own voice), Off or 1 to 6, and the noise filter, Off, Night, Home or Tournament.
 - Lighting: the brightness of the base station, Off, 25 %, 50 %, 75 % or 100 %.
 
-TuxGear sends a value only when you click an option. It never sends a setting in the background or at start. The base station keeps both values itself, also after you switch the headset off and after you unplug the base.
+TuxGear sends a value only when you click an option. It never sends a setting in the background or at start. The base station keeps the sidetone and the brightness itself, also after you switch the headset off and after you unplug the base.
 
-The base cannot tell TuxGear its current values. The window shows the value you last set in TuxGear and "unknown" until you set one. These values are stored in `~/.config/tuxgear/profiles.json`. If you change a setting somewhere else, the window does not notice. If the base does not confirm a change, the window says so and nothing is saved. The noise filter is not offered, because it could not be confirmed on the device. Reading the battery works as before.
+The base cannot tell TuxGear its current values. The window shows the value you last set in TuxGear and "unknown" until you set one. These values are stored in `~/.config/tuxgear/profiles.json`. If you change a setting somewhere else, the window does not notice. If the base does not confirm a change, the window says so and nothing is saved. Reading the battery works as before.
+
+The noise filter levels come from the A50 Gen 5, which uses the same commands. The A50 X base confirms each level, but the effect has not been checked by ear yet.
 
 ## Sound
 
@@ -100,6 +102,7 @@ To remove it, delete `/etc/udev/rules.d/70-tuxgear.rules` and run the two `udeva
 | --- | --- | --- | --- |
 | Logitech A50 X (battery) | 046d:0b0b | astro_a50x | verified |
 | Logitech A50 X (sidetone and brightness) | 046d:0b0b | astro_a50x | verified |
+| Logitech A50 X (microphone noise filter) | 046d:0b0b | astro_a50x | documented |
 | Logitech PRO X2 SUPERSTRIKE (mouse settings: DPI stages, lift-off, analog buttons) | 046d:40bd via receiver 046d:c54d | hidpp mouse settings | verified |
 | Logitech HID++ 2.0 mice/keyboards (via kernel `power_supply` or the `hidpp` fallback) | 046d:c52b, c548, c54d, c539, c53a (receivers) | hidpp | documented |
 

@@ -12,7 +12,7 @@ TuxGear sends no network traffic. Reading battery state and mouse values sends o
 
 - Kernel path: reads `/sys/class/power_supply`; nothing is sent.
 - HID++ 2.0 fallback: `ROOT.GetProtocolVersion` pings to device index 0xFF (the device itself) and then 1 to 6 (receiver slots) until one answers, `ROOT.GetFeature` lookups for the battery features 0x1004, 0x1000 and 0x1001, and one battery read request. It queries only hidraw nodes of Logitech devices (VID 046d) that expose HID++ report ID 0x11, are not covered by a kernel battery, and have no child hidraw nodes (a receiver whose paired devices have their own nodes is skipped; those nodes are queried instead).
-- A50 X driver: the battery status request. The base cannot report its sidetone or brightness, so these are never read.
+- A50 X driver: the battery status request. The base cannot report its sidetone, noise filter or brightness, so these are never read.
 - Mouse discovery, in the window and tray only: after each device scan (at start, then every 60 seconds, and whenever a scan is requested, for example with Refresh), and when a connect notification arrives for a slot where no answering mouse is known. TuxGear asks every hidraw node of a Logitech device (VID 046d) that exposes HID++ report ID 0x11: on a receiver (046d:c52b, c548, c54d, c539 or c53a) device indexes 1 to 6 (receiver slots), on any other node device index 0xFF. Each of them gets `ROOT.GetProtocolVersion`, and a device that answers with HID++ 2.0 or newer gets a `ROOT.GetFeature` lookup for 0x2202 (DPI). These can be keyboards and other devices paired to a receiver, and nodes the battery fallback skips. A device that has 0x2202 also gets the lookups and reads of 0x0003 (device info: unit and model id) and 0x0005 (device name).
 - Mouse settings: for each mouse found, also one found by an earlier scan (at its last node and slot), TuxGear then reads its current values: `ROOT.GetFeature` lookups for 0x0003, 0x2202, 0x8061, 0x8100, 0x1B0C and 0x1D4B, and the getters 0x0003 function 0, 0x2202 functions 2 and 5, 0x8061 functions 1 and 2, 0x8100 function 2, and 0x1B0C functions 0 and 2. Before each change it reads the device info (0x0003) again to check that the same mouse answers.
 - Connection watcher: TuxGear keeps the hidraw node of each mouse it found open, read-only, until the node goes away or TuxGear quits. It reads every frame that arrives on that node and reacts only to connect notifications (the receiver's link notification and the mouse's 0x1D4B event). It ignores all other frames and keeps nothing of them.
@@ -46,9 +46,9 @@ If Solaar runs at the same time, it resets the mouse to its own values when the 
 
 ### Writing to a headset
 
-TuxGear writes to the A50 X base station only when you click a sidetone or brightness option in the window. The headset is never written in the background: not at start, not when it connects, not when you quit.
+TuxGear writes to the A50 X base station only when you click a sidetone, noise filter or brightness option in the window. The headset is never written in the background: not at start, not when it connects, not when you quit.
 
-The base keeps these values itself, also after you switch the headset off and after you unplug the base. TuxGear does not need to send them again.
+The base keeps the sidetone and the brightness itself, also after you switch the headset off and after you unplug the base. TuxGear does not need to send them again.
 
 The commands are vendor HID reports (report 0x02) to the base. They are a fixed list in the code. Any other command or value is refused before it is sent:
 
@@ -56,10 +56,11 @@ The commands are vendor HID reports (report 0x02) to the base. They are a fixed 
 | --- | --- | --- |
 | `0x0F` | Base station brightness | 0 to 100 (the window offers Off, 25, 50, 75 and 100 %) |
 | `0x09` | Sidetone | 0 to 6 (Off, 1 to 6) |
+| `0x14` | Microphone noise filter | 0, 1, 2 and 4 (Off, Night, Home, Tournament) |
 
 Each write needs the base's confirmation. Without it the window says so and the value is not saved. Before each write TuxGear checks that the device path still belongs to the A50 X.
 
-Nothing else is written to the base. The noise filter is not offered, because it could not be confirmed on the device.
+Nothing else is written to the base. The noise filter levels are documented for the A50 Gen 5. The A50 X base confirms any value for `0x14`, so its confirmation does not check the value: only the four levels above are sent, never the undocumented 3.
 
 The window shows the value you last set in TuxGear, or "unknown" until you set one. These values are stored in `~/.config/tuxgear/profiles.json`.
 

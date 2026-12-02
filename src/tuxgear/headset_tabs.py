@@ -1,12 +1,13 @@
 """A50 X settings tabs below the headset's card. Clicks go to HeadsetService; its signals update the options.
 The Audio tab (sound_tab) comes first while the sound service finds the A50 X Game sink.
 
-The base station reports neither value, so an option is checked only for a value TuxGear set (or is setting).
+The base station reports none of these values, so an option is checked only for a value TuxGear set (or is
+setting).
 """
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QButtonGroup, QGridLayout, QLabel, QPushButton, QTabWidget, QVBoxLayout, QWidget
 
-from tuxgear.controls.astro_a50x import BRIGHTNESS_LEVELS, SIDETONE_LEVELS
+from tuxgear.controls.astro_a50x import BRIGHTNESS_LEVELS, NOISE_GATE_LEVELS, SIDETONE_LEVELS
 from tuxgear.i18n import tr
 from tuxgear.sound_tab import build_sound_tab
 from tuxgear.widgets import add_row, control, new_form, value_label, wrapping_label
@@ -22,7 +23,8 @@ class HeadsetTabs(QTabWidget):
         self._lines: list[str] = []
         self.groups: dict[str, QButtonGroup] = {}  # setting -> its options, button id = value
         self.values: dict[str, QLabel] = {}  # setting -> "unknown", the hint, or empty while a first value is pending
-        self._send = {"sidetone": service.set_sidetone, "brightness": service.set_brightness}
+        self._send = {"sidetone": service.set_sidetone, "noise_gate": service.set_noise_gate,
+                      "brightness": service.set_brightness}
         self.tabBar().setCursor(Qt.CursorShape.PointingHandCursor)
         self.sound_tab = None
         if sound_state is not None:
@@ -30,21 +32,32 @@ class HeadsetTabs(QTabWidget):
             self.addTab(self.sound_tab, tr("Audio"))
         if state is not None:
             off = tr("Off")
-            self.addTab(self._page("sidetone", tr("Sidetone"), tr("Sidetone"),
-                                   [(v, str(v) if v else off) for v in SIDETONE_LEVELS]), tr("Microphone"))
-            self.addTab(self._page("brightness", tr("Base station brightness"), tr("Brightness"),
-                                   [(v, f"{v} %" if v else off) for v in BRIGHTNESS_LEVELS]), tr("Lighting"))
+            gates = list(zip(NOISE_GATE_LEVELS, (off, tr("Night"), tr("Home"), tr("Tournament"))))
+            self.addTab(self._page(
+                ("sidetone", tr("Sidetone"), tr("Sidetone"), [(v, str(v) if v else off) for v in SIDETONE_LEVELS]),
+                ("noise_gate", tr("Noise filter"), tr("Noise filter"), gates)), tr("Microphone"))
+            self.addTab(self._page(("brightness", tr("Base station brightness"), tr("Brightness"),
+                                    [(v, f"{v} %" if v else off) for v in BRIGHTNESS_LEVELS])), tr("Lighting"))
             self._refresh()
         service.changed.connect(self.show_state)
         service.problem.connect(self._problem)
 
-    def _page(self, key: str, label: str, name: str, options: list[tuple[int, str]]) -> QWidget:
+    def _page(self, *rows: tuple[str, str, str, list[tuple[int, str]]]) -> QWidget:
+        """One tab: the problem line, then one row of options per (key, label, name, options)."""
         page = QWidget()
         box = QVBoxLayout(page)
         problem = value_label()  # the latest problem lines for this base, at the top of every tab
         problem.hide()
         self.problem_labels.append(problem)
         box.addWidget(problem)
+        form = new_form()
+        for key, label, name, options in rows:
+            add_row(form, label, self._options(key, name, options))
+        box.addLayout(form)
+        box.addStretch()
+        return page
+
+    def _options(self, key: str, name: str, options: list[tuple[int, str]]) -> QWidget:
         group = self.groups[key] = QButtonGroup(self)
         grid = QGridLayout()
         per_row = (len(options) + 1) // 2  # two rows: seven options in one row do not fit the narrowest column
@@ -65,11 +78,7 @@ class HeadsetTabs(QTabWidget):
         column.addLayout(grid)
         self.values[key] = wrapping_label()
         column.addWidget(self.values[key])
-        form = new_form()
-        add_row(form, label, field)
-        box.addLayout(form)
-        box.addStretch()
-        return page
+        return field
 
     def show_state(self, state) -> None:
         if state.ref.node == self.node:

@@ -8,14 +8,15 @@ import tempfile
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from tuxgear.controls.astro_a50x import BRIGHTNESS, SIDETONE, WRITE_ALLOWED
+from tuxgear.controls.astro_a50x import BRIGHTNESS, NOISE_GATE, SIDETONE, WRITE_ALLOWED
 from tuxgear.i18n import tr
 from tuxgear.sound_config import FREQS, GAIN_RANGE, NAME_MAX, PREAMP_RANGE, PRESETS, SoundSettings, SurroundProfile
 
 MAX_STAGES = 5
 MOUSE_PROFILE = None  # the mouse's own onboard profile; never stored as a Profile
 VERSION = 1
-HEADSET_VALUES = {"sidetone": WRITE_ALLOWED[SIDETONE], "brightness": WRITE_ALLOWED[BRIGHTNESS]}
+HEADSET_VALUES = {"sidetone": WRITE_ALLOWED[SIDETONE], "brightness": WRITE_ALLOWED[BRIGHTNESS],
+                  "noise_gate": WRITE_ALLOWED[NOISE_GATE]}
 
 
 @dataclass(frozen=True)

@@ -23,7 +23,7 @@ from tests.test_hidpp_mouse import ENGLISH
 REF = HeadsetRef("Logitech A50 X", "/nonexistent/tuxgear-test-hidraw")  # never a real node
 NODE = REF.node
 KEY = "046d:0b0b"
-SIDETONE, BRIGHTNESS = 0x09, 0x0F
+SIDETONE, BRIGHTNESS, NOISE_GATE = 0x09, 0x0F, 0x14
 
 
 def own_threads():
@@ -129,6 +129,9 @@ class HeadsetServiceTest(unittest.TestCase):
     def brightnesses(self):
         return [r[6] for r in self.base.sent if r[4] == BRIGHTNESS]
 
+    def noise_gates(self):
+        return [r[6] for r in self.base.sent if r[4] == NOISE_GATE]
+
     def test_discover_finds_off_the_gui_thread_and_sends_nothing(self):
         svc = self.service()
         self.assertEqual(self.discovered(svc), [hs.HeadsetState(REF, None, None)])  # unknown before any set
@@ -142,8 +145,35 @@ class HeadsetServiceTest(unittest.TestCase):
         self.store.set_headset_value(KEY, "sidetone", 2)
         self.store.set_headset_value(KEY, "brightness", 75)
         svc = self.service()
-        self.assertEqual(self.discovered(svc), [hs.HeadsetState(REF, 2, 75)])
+        # a file from before the noise filter: that value is unknown, the others load as stored
+        self.assertEqual(self.discovered(svc), [hs.HeadsetState(REF, 2, 75, noise_gate=None)])
+        self.store.set_headset_value(KEY, "noise_gate", 1)
+        svc.discover()
+        self.wait_for(lambda: len(self.got["headsets"]) == 2)
+        self.assertEqual(self.got["headsets"][-1], [hs.HeadsetState(REF, 2, 75, noise_gate=1)])
         self.assertEqual(self.base.sent, [])
+
+    def test_noise_gate_is_set_like_the_sidetone(self):
+        svc = self.service()
+        self.assertEqual(self.discovered(svc)[0].noise_gate, None)  # unknown before any set
+        svc.set_noise_gate(NODE, 2)
+        self.wait_for(lambda: self.got["changed"])
+        self.assertEqual(self.base.sent, [bytes.fromhex("020c0400141c02").ljust(64, b"\0")])
+        self.assertEqual(self.got["changed"], [hs.HeadsetState(REF, None, None, noise_gate=2)])
+        reloaded = ProfileStore(self.path)
+        reloaded.load()
+        self.assertEqual(reloaded.headset(KEY), {"noise_gate": 2})
+        self.base.silent = True
+        svc.set_noise_gate(NODE, 4)
+        self.wait_for(lambda: self.got["problem"])
+        self.assertEqual(self.got["problem"], [(NODE, "The base station did not confirm the change.")])
+        self.assertEqual(svc.requested(NODE).noise_gate, 2)  # back to the confirmed value
+        self.base.silent = False
+        svc.set_noise_gate(NODE, 3)  # undocumented: refused before sending
+        self.wait_for(lambda: len(self.got["problem"]) == 2)
+        self.assertIn("does not send", self.got["problem"][1][1])
+        self.assertEqual(self.noise_gates(), [2, 4])
+        self.assertEqual(self.store.headset(KEY), {"noise_gate": 2})
 
     def test_a_base_on_a_new_node_after_replug_keeps_the_values_set_before(self):
         svc = self.service()

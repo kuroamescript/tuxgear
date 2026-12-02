@@ -198,9 +198,11 @@ class ProfileStoreTest(unittest.TestCase):
         s.set_headset_value(K, "sidetone", 3)
         s.set_headset_value(K, "brightness", 50)
         s.set_headset_value(K, "sidetone", 0)
+        s.set_headset_value(K, "noise_gate", 4)
         s.headset(K)["sidetone"] = 6  # a copy: the store keeps its value
-        self.assertEqual(self.store().headset(K), {"sidetone": 0, "brightness": 50})
-        self.assertEqual(json.loads(self.path.read_text())["headsets"], {K: {"sidetone": 0, "brightness": 50}})
+        self.assertEqual(self.store().headset(K), {"sidetone": 0, "brightness": 50, "noise_gate": 4})
+        self.assertEqual(json.loads(self.path.read_text())["headsets"],
+                         {K: {"sidetone": 0, "brightness": 50, "noise_gate": 4}})
 
     def test_file_without_headsets_loads_unchanged(self):
         self.write_profile()
@@ -215,7 +217,7 @@ class ProfileStoreTest(unittest.TestCase):
     def test_invalid_headsets_make_the_file_broken_and_keep_it(self):
         bad = [[], "x", {K: []}, {K: 3}, {K: {"volume": 3}}, {K: {"sidetone": 7}}, {K: {"sidetone": -1}},
                {K: {"brightness": 101}}, {K: {"sidetone": "3"}}, {K: {"sidetone": True}}, {K: {"brightness": 1.0}},
-               {K: {"brightness": None}}]
+               {K: {"brightness": None}}, {K: {"noise_gate": 3}}, {K: {"noise_gate": 5}}, {K: {"noise_gate": True}}]
         self.path.parent.mkdir(parents=True)
         for headsets in bad:
             with self.subTest(headsets=headsets):
@@ -234,7 +236,7 @@ class ProfileStoreTest(unittest.TestCase):
         s.set_headset_value(K, "brightness", 25)
         raw = self.path.read_bytes()
         for name, value in [("volume", 1), ("sidetone", 7), ("brightness", -1), ("brightness", "50"),
-                            ("sidetone", True)]:
+                            ("sidetone", True), ("noise_gate", 3), ("noise_gate", 5)]:
             with self.subTest(name=name, value=value), self.assertRaises((ValueError, TypeError)):
                 s.set_headset_value(K, name, value)
         self.assertEqual(s.headset(K), {"brightness": 25})

@@ -1,8 +1,11 @@
-"""A50 X headset settings: lighting brightness and sidetone, written to the base station.
+"""A50 X headset settings: lighting brightness, sidetone and microphone noise gate, written to the base station.
 
 Protocol facts (frame `02 0c LEN 00 CMD HANDLE payload`, LEN = 3 + payload length, no checksum,
 acknowledgement `02 0c 03 00 CMD HANDLE`) come from the A50 Gen 5 notes in HeadsetControl
 (Sapd/HeadsetControl, GPL-3) and from measurements on the A50 X base; no code was copied.
+The noise gate levels (Off 0, Night 1, Home 2, Tournament 4) are documented only for the A50 Gen 5
+(HeadsetControl, HeadsetControlA50Gui). The A50 X base acknowledges `0x14` with handle 0x1C, but it
+acknowledges any value, so the ack does not prove the level; the undocumented 3 is never sent.
 The base keeps these values itself, so they are written only on request. HeadsetLink.send refuses
 any (command, value) outside WRITE_ALLOWED before anything is sent.
 """
@@ -12,8 +15,9 @@ from pathlib import Path
 from tuxgear.drivers.astro_a50x import matches
 from tuxgear.hidraw import list_hidraw, transact
 
-BRIGHTNESS, SIDETONE = 0x0F, 0x09
-WRITE_ALLOWED = {BRIGHTNESS: range(0, 101), SIDETONE: range(0, 7)}
+BRIGHTNESS, SIDETONE, NOISE_GATE = 0x0F, 0x09, 0x14
+NOISE_GATE_LEVELS = (0, 1, 2, 4)  # Off, Night, Home, Tournament
+WRITE_ALLOWED = {BRIGHTNESS: range(0, 101), SIDETONE: range(0, 7), NOISE_GATE: NOISE_GATE_LEVELS}
 SIDETONE_LEVELS = tuple(range(7))
 BRIGHTNESS_LEVELS = (0, 25, 50, 75, 100)
 _HANDLE = 0x1C
@@ -45,7 +49,7 @@ class HeadsetLink:
         if (type(cmd) is not int or cmd not in WRITE_ALLOWED
                 or type(value) is not int or value not in WRITE_ALLOWED[cmd]):
             raise CommandRefused(f"headset command {cmd!r} value {value!r} is not allowed")
-        payload = bytes([value]) if cmd == BRIGHTNESS else bytes([0x01, 0xFF, value])
+        payload = bytes([0x01, 0xFF, value]) if cmd == SIDETONE else bytes([value])
         request = bytes([0x02, 0x0C, 3 + len(payload), 0x00, cmd, _HANDLE]) + payload
 
         def is_ack(f: bytes) -> bool:  # the base also pushes battery and volume frames
@@ -61,3 +65,7 @@ def set_brightness(link: HeadsetLink, v: int) -> None:
 
 def set_sidetone(link: HeadsetLink, v: int) -> None:
     link.send(SIDETONE, v)
+
+
+def set_noise_gate(link: HeadsetLink, v: int) -> None:
+    link.send(NOISE_GATE, v)

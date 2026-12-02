@@ -812,10 +812,10 @@ class WindowTest(unittest.TestCase):
     def test_keyboard_order_nav_headset_tabs_mouse_refresh(self):
         w, _ = self.headset_window()
         headset, mouse = w.columns()
-        sidetone = headset.tabs.groups["sidetone"].buttons()
+        microphone = headset.tabs.groups["sidetone"].buttons() + headset.tabs.groups["noise_gate"].buttons()
         chain = self.tab_stops(w)
-        self.assertEqual(chain[:2 + len(sidetone)], [w.nav, headset.tabs.tabBar(), *sidetone])
-        self.assertEqual(chain[2 + len(sidetone):4 + len(sidetone)], [mouse.card.profile_box, mouse.tabs.tabBar()])
+        self.assertEqual(chain[:2 + len(microphone)], [w.nav, headset.tabs.tabBar(), *microphone])
+        self.assertEqual(chain[2 + len(microphone):4 + len(microphone)], [mouse.card.profile_box, mouse.tabs.tabBar()])
         self.assertEqual(chain[-1], w.refresh_button)
         headset.tabs.setCurrentIndex(1)  # the shown tab's options follow its tab bar
         brightness = headset.tabs.groups["brightness"].buttons()

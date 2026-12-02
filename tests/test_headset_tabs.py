@@ -85,7 +85,7 @@ class HeadsetTabsTest(unittest.TestCase):
         self.assertTrue(wait_for(self.app, lambda: len(self.answers) >= count))
 
     def sent(self):
-        return [(f[4], f[6] if f[4] == 0x0F else f[8]) for f in self.base.sent]  # (command, value)
+        return [(f[4], f[8] if f[4] == 0x09 else f[6]) for f in self.base.sent]  # (command, value)
 
     def test_tabs_rows_and_options(self):
         tabs = self.build()
@@ -94,12 +94,20 @@ class HeadsetTabsTest(unittest.TestCase):
         self.assertEqual([b.text() for b in tabs.groups["brightness"].buttons()],
                          ["Off", "25 %", "50 %", "75 %", "100 %"])
         self.assertEqual([tabs.groups["sidetone"].id(b) for b in tabs.groups["sidetone"].buttons()], list(range(7)))
+        self.assertEqual([b.text() for b in tabs.groups["noise_gate"].buttons()], ["Off", "Night", "Home", "Tournament"])
+        self.assertEqual([tabs.groups["noise_gate"].id(b) for b in tabs.groups["noise_gate"].buttons()], [0, 1, 2, 4])
         self.assertEqual(self.button(tabs, "sidetone", 3).accessibleName(), "Sidetone 3")
         self.assertEqual(self.button(tabs, "sidetone", 0).accessibleName(), "Sidetone Off")
+        self.assertEqual(self.button(tabs, "noise_gate", 4).accessibleName(), "Noise filter Tournament")
         self.assertEqual(self.button(tabs, "brightness", 50).accessibleName(), "Brightness 50 %")
         buddies = {l.text(): l.buddy() for l in tabs.findChildren(QLabel) if l.buddy() is not None}
-        self.assertEqual(set(buddies), {"Sidetone", "Base station brightness"})
+        self.assertEqual(set(buddies), {"Sidetone", "Noise filter", "Base station brightness"})
         self.assertTrue(buddies["Sidetone"].isAncestorOf(self.button(tabs, "sidetone", 3)))
+        self.assertTrue(buddies["Noise filter"].isAncestorOf(self.button(tabs, "noise_gate", 1)))
+        microphone = tabs.widget(0)  # the noise filter row sits under the sidetone row
+        self.assertTrue(microphone.isAncestorOf(buddies["Noise filter"]))
+        self.assertLess(buddies["Sidetone"].y(), buddies["Noise filter"].y())
+        self.assertEqual(len(tabs.problem_labels), 2)  # one problem line per tab, not per row
         for b in tabs.findChildren(QPushButton):
             self.assertTrue(b.isCheckable())
             self.assertEqual(b.cursor().shape(), Qt.CursorShape.PointingHandCursor)
@@ -114,8 +122,12 @@ class HeadsetTabsTest(unittest.TestCase):
         self.assertEqual(self.button(tabs, "sidetone", 0).accessibleName(), "Sidetone Aus")
         self.assertEqual(self.button(tabs, "sidetone", 3).accessibleName(), "Sidetone 3")
         self.assertEqual(self.button(tabs, "brightness", 50).accessibleName(), "Helligkeit 50 %")
+        self.assertEqual([b.text() for b in tabs.groups["noise_gate"].buttons()], ["Aus", "Nacht", "Zuhause", "Turnier"])
+        self.assertEqual(self.button(tabs, "noise_gate", 2).accessibleName(), "Geräuschfilter Zuhause")
+        self.assertEqual(tabs.values["noise_gate"].text(), "unbekannt")
         texts = [l.text() for l in tabs.findChildren(QLabel)]
         self.assertIn("Sidetone", texts)
+        self.assertIn("Geräuschfilter", texts)
         self.assertIn("Helligkeit der Basisstation", texts)
         self.assertEqual(tabs.values["sidetone"].text(), "unbekannt")
         self.assertEqual(tabs.values["brightness"].text(),
@@ -125,7 +137,7 @@ class HeadsetTabsTest(unittest.TestCase):
 
     def test_unknown_values_check_nothing_and_read_unknown(self):
         tabs = self.build()
-        for key in ("sidetone", "brightness"):
+        for key in ("sidetone", "noise_gate", "brightness"):
             self.assertEqual(tabs.groups[key].checkedId(), -1, key)
             self.assertEqual(tabs.values[key].text(), "unknown")
             for b in tabs.groups[key].buttons():
@@ -140,11 +152,13 @@ class HeadsetTabsTest(unittest.TestCase):
             self.assertEqual(b.accessibleDescription(), "unknown")
 
     def test_stored_value_is_checked_with_the_hint(self):
-        tabs = self.build({"brightness": 50, "sidetone": 0})
+        tabs = self.build({"brightness": 50, "sidetone": 0, "noise_gate": 4})
         self.assertEqual(tabs.groups["brightness"].checkedId(), 50)
         self.assertEqual(tabs.groups["sidetone"].checkedId(), 0)
+        self.assertEqual(tabs.groups["noise_gate"].checkedId(), 4)
         self.assertEqual(tabs.values["brightness"].text(), HINT)
         self.assertEqual(tabs.values["sidetone"].text(), HINT)
+        self.assertEqual(tabs.values["noise_gate"].text(), HINT)
         self.assertEqual(self.base.sent, [])
 
     def test_click_sends_once_then_shows_the_confirmed_value(self):
@@ -164,6 +178,14 @@ class HeadsetTabsTest(unittest.TestCase):
         self.assertEqual(self.sent(), [(0x09, 3), (0x0F, 75)])
         self.assertEqual(tabs.groups["brightness"].checkedId(), 75)
         self.assertEqual(self.problem_texts(tabs), [])
+        tabs.setCurrentIndex(0)
+        self.button(tabs, "noise_gate", 2).click()
+        self.assertEqual(tabs.values["noise_gate"].text(), "")  # not confirmed yet
+        self.settle(3)
+        self.assertEqual(self.sent(), [(0x09, 3), (0x0F, 75), (0x14, 2)])
+        self.assertEqual(tabs.groups["noise_gate"].checkedId(), 2)
+        self.assertEqual(tabs.values["noise_gate"].text(), HINT)
+        self.assertEqual(self.store.headset(KEY), {"sidetone": 3, "brightness": 75, "noise_gate": 2})
 
     def test_clicking_the_shown_value_sends_nothing(self):
         tabs = self.build({"brightness": 50})
@@ -190,6 +212,11 @@ class HeadsetTabsTest(unittest.TestCase):
         self.button(tabs, "sidetone", 4).click()
         self.assertTrue(wait_for(self.app, lambda: tabs.groups["sidetone"].checkedId() == -1))
         self.assertEqual(tabs.values["sidetone"].text(), "unknown")
+        self.assertEqual(self.store.headset(KEY), {"brightness": 50})
+        self.button(tabs, "noise_gate", 1).click()
+        self.assertEqual(tabs.groups["noise_gate"].checkedId(), 1)
+        self.assertTrue(wait_for(self.app, lambda: tabs.groups["noise_gate"].checkedId() == -1))
+        self.assertEqual(tabs.values["noise_gate"].text(), "unknown")
         self.assertEqual(self.store.headset(KEY), {"brightness": 50})
 
     def test_problem_lines_keep_the_last_three_and_a_new_click_clears_them(self):

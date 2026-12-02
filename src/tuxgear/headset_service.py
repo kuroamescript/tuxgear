@@ -1,8 +1,9 @@
-"""A50 X settings (sidetone, base station brightness), written on click off the GUI thread.
+"""A50 X settings (sidetone, noise gate, base station brightness), written on click off the GUI thread.
 
-The base reports neither value, so the last value TuxGear set is kept in the ProfileStore and shown.
+The base reports none of these values, so the last value TuxGear set is kept in the ProfileStore and shown.
 Device calls run on a serial worker per base; results come back to the GUI thread as closures, so the
-ProfileStore and all public signals stay on the GUI thread. Only set_sidetone and set_brightness write.
+ProfileStore and all public signals stay on the GUI thread. Only set_sidetone, set_noise_gate and set_brightness
+write.
 """
 import errno
 import logging
@@ -13,7 +14,7 @@ from dataclasses import dataclass, replace
 from PyQt6.QtCore import QObject, pyqtSignal
 
 from tuxgear.controls.astro_a50x import (CommandRefused, HeadsetLink, HeadsetRef, NoAck, find_headsets,
-                                         set_brightness, set_sidetone)
+                                         set_brightness, set_noise_gate, set_sidetone)
 from tuxgear.hidraw import transact
 from tuxgear.i18n import tr
 from tuxgear.mouse_service import Serial
@@ -31,6 +32,7 @@ class HeadsetState:
     ref: HeadsetRef
     sidetone: int | None  # None: unknown, TuxGear has not set it yet
     brightness: int | None
+    noise_gate: int | None = None
 
 
 def explain(e: Exception) -> str:
@@ -93,7 +95,8 @@ class HeadsetService(QObject):
         if self._stopped:
             return
         values = {**self.store.headset(HEADSET_KEY), **self._confirmed}
-        found = [HeadsetState(r, values.get("sidetone"), values.get("brightness")) for r in refs]
+        found = [HeadsetState(r, values.get("sidetone"), values.get("brightness"), values.get("noise_gate"))
+                 for r in refs]
         self._states.update((s.ref.node, s) for s in found)
         self.headsets.emit(found)
 
@@ -107,6 +110,9 @@ class HeadsetService(QObject):
 
     def set_brightness(self, node: str, value: int) -> None:
         self._set(node, "brightness", value, set_brightness)
+
+    def set_noise_gate(self, node: str, value: int) -> None:
+        self._set(node, "noise_gate", value, set_noise_gate)
 
     def _set(self, node: str, name: str, value: int, write) -> None:
         state = self.requested(node)
