@@ -110,7 +110,7 @@ class MouseTabsTest(unittest.TestCase):
         self.store.set_active(UID, p.name)
 
     def build(self, s=None):
-        tabs = mouse_tabs.build_tabs(s or state(), self.mice)
+        tabs = mouse_tabs.build_mouse_settings(s or state(), self.mice)
         self.addCleanup(tabs.deleteLater)
         tabs.resize(300, 500)
         tabs.show()
@@ -142,7 +142,7 @@ class MouseTabsTest(unittest.TestCase):
         buttons[3].setFocus()
         QTest.keyClick(buttons[3], Qt.Key.Key_Space)
         self.assertEqual(self.mice.calls, [("set_stage", UID, 1), ("set_stage", UID, 3)])
-        self.assertEqual(self.buddy(tabs, "Stage DPI").value(), 3200)  # the picked stage, before it is confirmed
+        self.assertEqual(self.buddy(tabs, "DPI of this stage").value(), 3200)  # the picked stage, before it is confirmed
 
     def test_add_stage_disabled_at_five_remove_disabled_at_one(self):
         tabs = self.build()  # "Mouse profile": the mouse's current DPI is the only stage
@@ -248,9 +248,7 @@ class MouseTabsTest(unittest.TestCase):
         tabs = self.build()
         tabs.add_button.setFocus()
         spin, level = tabs.dpi_box, tabs.lod_group.button(1)
-        tabs.setCurrentIndex(1)
         slider = tabs.sliders[0][0]
-        tabs.setCurrentIndex(0)
         before = (spin.value(), tabs.lod_group.checkedId(), slider.value())
         for widget in (spin, level, slider):
             self.assertEqual(widget.focusPolicy(), Qt.FocusPolicy.StrongFocus)  # the wheel does not take focus
@@ -265,7 +263,7 @@ class MouseTabsTest(unittest.TestCase):
     def test_spinbox_only_accepts_device_choices(self):
         self.active(dpi_stages=(150, 400), active_stage=0)
         tabs = self.build(state(dpi=150, dpi_choices=(100, 150, 200, 400, 800)))
-        spin = self.buddy(tabs, "Stage DPI")
+        spin = self.buddy(tabs, "DPI of this stage")
         self.assertIsInstance(spin, QSpinBox)
         self.assertEqual((spin.minimum(), spin.maximum(), spin.value()), (100, 800, 150))
         Acceptable, Intermediate = QValidator.State.Acceptable, QValidator.State.Intermediate
@@ -281,34 +279,61 @@ class MouseTabsTest(unittest.TestCase):
         self.assertEqual(spin.value(), 800)  # the nearest value the mouse offers
         self.assertEqual(self.mice.calls[-1], ("set_stages", UID, (800, 400), 0))
 
-    def test_rate_is_read_only_and_lod_offers_only_measured_levels(self):
+    def test_lod_offers_only_measured_levels(self):
         tabs = self.build(state(ref=replace(REF, model="0000")))  # an unverified model
-        rate = self.buddy(tabs, "Report rate")
-        self.assertIsInstance(rate, QLabel)
-        self.assertEqual(rate.text(), "1000 Hz")
         self.assertEqual([b.text() for b in tabs.lod_group.buttons()], ["medium", "high"])
         self.assertEqual([tabs.lod_group.id(b) for b in tabs.lod_group.buttons()], [1, 2])
         self.assertTrue(tabs.lod_group.exclusive())
-        self.assertTrue(self.buddy(tabs, "Lift-off distance").isAncestorOf(tabs.lod_group.button(1)))
-        self.assertEqual(tabs.lod_group.button(1).accessibleName(), "Lift-off distance medium")
+        self.assertTrue(self.buddy(tabs, "Lift-off height").isAncestorOf(tabs.lod_group.button(1)))
+        self.assertEqual(tabs.lod_group.button(1).accessibleName(), "Lift-off height medium")
         self.assertEqual(self.lod(tabs), "high")
         tabs.lod_group.button(1).click()
         self.assertEqual(self.mice.calls, [("set_lod", UID, 1)])
-        self.assertEqual(self.buddy(tabs, "Settings verification").text(), "experimental")
 
-        tabs = self.build(state(lod=0, rate_hz=0))  # unmeasured level, no rate feature: neither is shown
+        tabs = self.build(state(lod=0))  # an unmeasured level is not shown
         self.assertEqual(tabs.lod_group.buttons(), [])
-        self.assertNotIn("Lift-off distance", self.visible_texts(tabs))
-        self.assertNotIn("Report rate", self.visible_texts(tabs))
+        self.assertNotIn("Lift-off height", self.visible_texts(tabs))
+        self.assertNotIn("How high you can lift the mouse before it stops tracking.", self.visible_texts(tabs))
 
-    def test_analog_tab_absent_without_feature(self):
+    def headings(self, tabs):
+        return [l.text() for l in tabs.findChildren(QLabel) if l.property("role") == "section"]
+
+    def test_sections_in_order(self):
+        self.assertEqual(self.headings(self.build()), ["Sensitivity (DPI)", "Buttons"])
         tabs = self.build(state(analog=()))
-        self.assertEqual([tabs.tabText(i) for i in range(tabs.count())], ["DPI"])
+        self.assertEqual(self.headings(tabs), ["Sensitivity (DPI)"])
         self.assertEqual(tabs.findChildren(QSlider), [])
 
+    def test_no_report_rate_or_verification_row(self):
+        for s in (state(), state(writable=False)):
+            texts = self.visible_texts(self.build(s))
+            self.assertNotIn("Report rate", texts)
+            self.assertNotIn("Settings verification", texts)
+
+    def test_lift_off_label_and_line(self):
         tabs = self.build()
-        self.assertEqual([tabs.tabText(i) for i in range(tabs.count())], ["DPI", "Analog buttons"])
-        tabs.setCurrentIndex(1)
+        self.assertTrue(self.buddy(tabs, "Lift-off height").isAncestorOf(tabs.lod_group.button(1)))
+        self.assertIn("How high you can lift the mouse before it stops tracking.", self.visible_texts(tabs))
+
+    def test_stage_dpi_label(self):
+        tabs = self.build()
+        self.assertIs(self.buddy(tabs, "DPI of this stage"), tabs.dpi_box)
+
+    def test_analog_lines(self):
+        texts = self.visible_texts(self.build())
+        for line in ("How far you press the button before it clicks.",
+                     "How far the button rises before it can click again.", "How strong the click feels."):
+            self.assertEqual(texts.count(line), 2, line)  # one per button
+
+    def test_one_problem_label(self):
+        tabs = self.build()
+        self.assertTrue(tabs.problem_label.isHidden())
+        self.mice.problem.emit(UID, "The mouse did not answer.")
+        self.assertEqual(tabs.problem_label.text(), "The mouse did not answer.")
+        self.assertFalse(tabs.problem_label.isHidden())
+
+    def test_analog_sliders(self):
+        tabs = self.build()
         left, right = tabs.sliders
         self.assertEqual([(s.minimum(), s.maximum(), s.value()) for s in left], [(1, 10, 5), (1, 5, 3), (0, 5, 2)])
         self.assertEqual([s.value() for s in right], [4, 1, 0])
@@ -327,7 +352,7 @@ class MouseTabsTest(unittest.TestCase):
         self.mice.changed.emit(state(dpi=2400, lod=1, analog=(Analog(9, 2, 1), Analog(4, 1, 0))))
         self.assertEqual([b.text() for b in self.stages(tabs)], ["800 DPI", "2400 DPI"])
         self.assertTrue(self.stages(tabs)[1].isChecked())
-        self.assertEqual(self.buddy(tabs, "Stage DPI").value(), 2400)
+        self.assertEqual(self.buddy(tabs, "DPI of this stage").value(), 2400)
         self.assertEqual(self.lod(tabs), "medium")
         self.assertEqual([s.value() for s in tabs.sliders[0]], [9, 2, 1])
         self.assertTrue(tabs.add_button.isEnabled())
@@ -350,7 +375,7 @@ class MouseTabsTest(unittest.TestCase):
         tabs.lod_group.button(1).click()
         self.mice.store_error.emit("profiles.json: cannot be written")  # the only answer to that edit
         self.assertEqual(self.lod(tabs), "high")
-        sip.delete(mouse_tabs.build_tabs(state(), self.mice))  # tabs of a rebuilt column no longer listen
+        sip.delete(mouse_tabs.build_mouse_settings(state(), self.mice))  # tabs of a rebuilt column no longer listen
         self.mice.store_error.emit("profiles.json: cannot be written")
         self.assertEqual(errors, [])
 
@@ -397,9 +422,6 @@ class MouseTabsTest(unittest.TestCase):
         line = next(l for l in tabs.findChildren(QLabel) if l.isVisibleTo(tabs) and "did not answer" in l.text())
         self.assertTrue(line.wordWrap())
         self.assertIn("reports 800 DPI", line.text())  # both lines of one burst stay
-        tabs.setCurrentIndex(1)
-        self.assertIn("The mouse did not answer.", "\n".join(self.visible_texts(tabs)))
-        tabs.setCurrentIndex(0)
         tabs.add_button.click()  # the next edit starts with a clean slate
         self.assertFalse(any("did not answer" in t for t in self.visible_texts(tabs)))
 
@@ -413,17 +435,13 @@ class MouseTabsTest(unittest.TestCase):
     def test_read_only_when_not_writable(self):
         tabs = self.build(state(writable=False))
         for kind in CONTROLS:
-            for i in range(tabs.count()):
-                self.assertEqual(tabs.widget(i).findChildren(kind), [], kind)
+            self.assertEqual(tabs.findChildren(kind), [], kind)
         hint = "Changing settings needs Experimental drivers for this mouse."
         self.assertIn(hint, self.visible_texts(tabs))
         self.assertEqual(self.buddy(tabs, "DPI").text(), "1600")
-        self.assertEqual(self.buddy(tabs, "Report rate").text(), "1000 Hz")
-        self.assertEqual(self.buddy(tabs, "Lift-off distance").text(), "high")
+        self.assertEqual(self.buddy(tabs, "Lift-off height").text(), "high")
         self.mice.changed.emit(state(writable=False, dpi=800))
         self.assertEqual(self.buddy(tabs, "DPI").text(), "800")
-        tabs.setCurrentIndex(1)
-        self.assertIn(hint, self.visible_texts(tabs))
         self.assertEqual([l.text() for l in tabs.findChildren(QLabel) if l.text() == "Actuation point"],
                          ["Actuation point", "Actuation point"])
         self.assertEqual(self.buddy(tabs, "Actuation point").text(), "5")
@@ -437,10 +455,12 @@ class MouseTabsTest(unittest.TestCase):
         for w in controls:
             self.assertTrue(w.accessibleName(), w)
             self.assertEqual(w.cursor().shape(), Qt.CursorShape.PointingHandCursor, w.accessibleName())
-            self.assertTrue(w.focusPolicy() & Qt.FocusPolicy.TabFocus, w.accessibleName())
+            # Qt's roving Tab stop: once the window focuses one option, the others of its group leave the Tab order.
+            option = isinstance(w, QAbstractButton) and w.group()
+            reachable = Qt.FocusPolicy.ClickFocus if option else Qt.FocusPolicy.TabFocus
+            self.assertTrue(w.focusPolicy() & reachable, w.accessibleName())
             if not isinstance(w, QAbstractButton):
                 self.assertIn(w, buddies, w.accessibleName())  # a visible label names it
-        self.assertEqual(tabs.tabBar().cursor().shape(), Qt.CursorShape.PointingHandCursor)
         self.assertEqual(tabs.remove_button.accessibleName(), "Remove stage")
         for b in (tabs.add_button, tabs.remove_button, *self.stages(tabs)):
             self.assertIsInstance(b, QPushButton)
@@ -449,16 +469,17 @@ class MouseTabsTest(unittest.TestCase):
     def test_german_texts(self):
         os.environ["LC_ALL"] = "de_DE.UTF-8"
         tabs = self.build(state(ref=replace(REF, model="0000")))  # an unverified model
-        self.assertEqual([tabs.tabText(i) for i in range(tabs.count())], ["DPI", "Analog-Tasten"])
+        self.assertEqual(self.headings(tabs), ["Empfindlichkeit (DPI)", "Tasten"])
         self.assertEqual((tabs.add_button.text(), tabs.remove_button.text()), ("Stufe hinzufügen", "Stufe entfernen"))
-        for text in ("DPI-Stufen", "DPI der Stufe", "Abtastrate", "Lift-off-Distanz", "Prüfstufe Einstellungen"):
+        for text in ("DPI dieser Stufe", "Abhebehöhe",
+                     "Wie hoch du die Maus anheben kannst, bevor sie nicht mehr reagiert."):
             self.assertIn(text, self.visible_texts(tabs))
         self.assertEqual([b.text() for b in tabs.lod_group.buttons()], ["mittel", "hoch"])
-        self.assertEqual(tabs.lod_group.button(2).accessibleName(), "Lift-off-Distanz hoch")
-        self.assertEqual(self.buddy(tabs, "Prüfstufe Einstellungen").text(), "experimentell")
-        tabs.setCurrentIndex(1)
+        self.assertEqual(tabs.lod_group.button(2).accessibleName(), "Abhebehöhe hoch")
         self.assertEqual([g.title() for g in tabs.findChildren(QGroupBox)], ["Linke Taste", "Rechte Taste"])
-        for text in ("Auslösepunkt", "Rapid Trigger", "Haptik"):
+        for text in ("Auslösepunkt", "Rapid Trigger", "Haptik", "Wie weit du die Taste drückst, bis sie klickt.",
+                     "Wie weit die Taste zurückgeht, bis sie wieder klicken kann.",
+                     "Wie stark sich der Klick anfühlt."):
             self.assertIn(text, self.visible_texts(tabs))
         tabs = self.build(state(writable=False))
         self.assertIn("Zum Ändern der Einstellungen dieser Maus „Experimentelle Treiber“ einschalten.",
@@ -491,7 +512,7 @@ class UserSequenceTest(unittest.TestCase):
         self.svc.mice.connect(found.append)
         self.svc.discover()
         self.wait(lambda: found)
-        self.tabs = mouse_tabs.build_tabs(found[-1][0], self.svc)  # "Mouse profile", onboard, 800 DPI
+        self.tabs = mouse_tabs.build_mouse_settings(found[-1][0], self.svc)  # "Mouse profile", onboard, 800 DPI
         self.addCleanup(self.tabs.deleteLater)
         self.tabs.show()
 
@@ -597,11 +618,10 @@ class AnalogDragTest(unittest.TestCase):
         self.svc.mice.connect(found.append)
         self.svc.discover()
         self.wait(lambda: found)
-        self.tabs = mouse_tabs.build_tabs(found[-1][0], self.svc)
+        self.tabs = mouse_tabs.build_mouse_settings(found[-1][0], self.svc)
         self.addCleanup(self.tabs.deleteLater)
         self.tabs.resize(400, 600)
         self.tabs.show()
-        self.tabs.setCurrentIndex(1)
         self.act, self.rt, self.hap = self.tabs.sliders[0]
 
     def wait(self, cond, timeout=5.0):

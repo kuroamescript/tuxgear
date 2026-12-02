@@ -14,6 +14,7 @@ try:
     from PyQt6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QFormLayout, QLabel, QProgressBar,
                                  QStyleFactory, QTabWidget, QWidget)
     from tuxgear import headset_service, headset_tabs, i18n, pages, service, sound_page, window
+    from tuxgear.mouse_tabs import MouseSettings
     from tests.test_headset_tabs import wait_for
     from tests.test_mouse_tabs import FakeMice, make_store, state
     from tests.test_sound_tab import add_atmos, refreshed, sound_service
@@ -520,12 +521,14 @@ class WindowTest(unittest.TestCase):
                 self.assertEqual(w.overview.horizontalScrollBar().maximum(), 0)
                 self.assertEqual(headset.card.height(), mouse.card.height())  # the tab panels start on one line
                 for column in (headset, mouse):
-                    for i in range(column.tabs.count()):
-                        column.tabs.setCurrentIndex(i)
+                    tabbed = isinstance(column.tabs, QTabWidget)  # the mouse's sections are one plain page
+                    for i in range(column.tabs.count() if tabbed else 1):
+                        if tabbed:
+                            column.tabs.setCurrentIndex(i)
                         for _ in range(20):
                             self.app.processEvents()
-                        for child in (column.card, *column.card.findChildren(QWidget),
-                                      *column.tabs.currentWidget().findChildren(QWidget)):
+                        page = column.tabs.currentWidget() if tabbed else column.tabs
+                        for child in (column.card, *column.card.findChildren(QWidget), *page.findChildren(QWidget)):
                             if child.isVisible():
                                 need = child.minimumWidth() or child.minimumSizeHint().width()
                                 self.assertGreaterEqual(child.width(), need,
@@ -574,19 +577,17 @@ class WindowTest(unittest.TestCase):
         self.assertIsInstance(headset.card, window.DeviceCard)
         self.assertIsNone(headset.tabs)
         self.assertIsNone(headset.card.profile_box)
-        self.assertIsInstance(mouse.tabs, QTabWidget)
+        self.assertIsInstance(mouse.tabs, MouseSettings)
         self.assertTrue(mouse.tabs.isVisible())
         self.assertGreater(mouse.tabs.y(), mouse.card.y())  # tabs sit below the card
         self.assertEqual(headset.y(), mouse.y())
         self.assertEqual(headset.card.status.text(), "Connected")
         self.assertEqual(mouse.card.findChild(QProgressBar).text(), "98 %")
-        # a rescan with new values keeps the columns (and the open tab) instead of rebuilding them
-        mouse.tabs.setCurrentIndex(1)
+        # a rescan with new values keeps the columns instead of rebuilding them
         w.show_readings([reading("A50 X", 81, pid=0x0B0B, source="astro_a50x"),
                          reading(REF.name, 97, pid=0xC54D, source="hidpp")])
         mice.mice.emit([state(dpi=800)])
         self.assertEqual(w.columns(), [headset, mouse])
-        self.assertEqual(mouse.tabs.currentIndex(), 1)
         self.assertEqual(mouse.card.findChild(QProgressBar).text(), "97 %")
         self.assertEqual(mouse.tabs.stage_group.buttons()[0].text(), "800 DPI")
         mice.mice.emit([])  # mouse gone: its column keeps the card only
@@ -638,8 +639,7 @@ class WindowTest(unittest.TestCase):
             widget = widget.nextInFocusChain()
             if widget is w.nav:
                 break
-        self.assertEqual(chain[:4], [w.nav, mouse.card.profile_box, mouse.tabs.tabBar(),
-                                     mouse.tabs.stage_group.buttons()[0]])
+        self.assertEqual(chain[:3], [w.nav, mouse.card.profile_box, mouse.tabs.stage_group.buttons()[0]])
         self.assertEqual(chain[-1], w.refresh_button)
         self.assertNotIn(w.overview, chain)
         # still true after a rescan swaps a card for new values
@@ -678,11 +678,11 @@ class WindowTest(unittest.TestCase):
     def test_failed_discovery_keeps_the_mouse_controls_and_shows_the_cause(self):
         w, mice = self.mouse_window()
         mouse = w.columns()[1]
-        self.assertIsInstance(mouse.tabs, QTabWidget)
+        self.assertIsInstance(mouse.tabs, MouseSettings)
         mice.discover_failed.emit("The mouse is not reachable ([Errno 32] Broken pipe).")
         self.app.processEvents()
         mouse = w.columns()[1]
-        self.assertIsInstance(mouse.tabs, QTabWidget)
+        self.assertIsInstance(mouse.tabs, MouseSettings)
         self.assertIsNotNone(mouse.card.profile_box)
         self.assertTrue(w.mouse_error.isVisible())
         self.assertIn("Broken pipe", w.mouse_error.text())
@@ -707,15 +707,12 @@ class WindowTest(unittest.TestCase):
                     self.assertLessEqual(mouse.geometry().right(), w.overview.viewport().width())
                     # the narrowest column the reflow hands out still holds the tabs
                     self.assertLessEqual(mouse.minimumSizeHint().width(), window.PANEL_MIN_WIDTH)
-                    for i in range(mouse.tabs.count()):
-                        mouse.tabs.setCurrentIndex(i)
-                        self.app.processEvents()
-                        page = mouse.tabs.currentWidget()
-                        for child in page.findChildren(QWidget):
-                            if child.isVisible():  # a set minimum width replaces the hint, as in Qt's layouts
-                                need = child.minimumWidth() or child.minimumSizeHint().width()
-                                self.assertGreaterEqual(child.width(), need,
-                                                        (child, getattr(child, "text", lambda: "")()))
+                    self.app.processEvents()
+                    for child in mouse.tabs.findChildren(QWidget):
+                        if child.isVisible():  # a set minimum width replaces the hint, as in Qt's layouts
+                            need = child.minimumWidth() or child.minimumSizeHint().width()
+                            self.assertGreaterEqual(child.width(), need,
+                                                    (child, getattr(child, "text", lambda: "")()))
 
     def test_rebuilt_columns_no_longer_listen_to_the_mouse_service(self):
         w, mice = self.mouse_window()
@@ -878,7 +875,7 @@ class WindowTest(unittest.TestCase):
         microphone = headset.tabs.groups["sidetone"].buttons() + headset.tabs.groups["noise_gate"].buttons()
         chain = self.tab_stops(w)
         self.assertEqual(chain[:2 + len(microphone)], [w.nav, headset.tabs.tabBar(), *microphone])
-        self.assertEqual(chain[2 + len(microphone):4 + len(microphone)], [mouse.card.profile_box, mouse.tabs.tabBar()])
+        self.assertEqual(chain[2 + len(microphone):4 + len(microphone)], [mouse.card.profile_box, mouse.tabs.stage_group.buttons()[0]])
         self.assertEqual(chain[-1], w.refresh_button)
         headset.tabs.setCurrentIndex(1)  # the shown tab's options follow its tab bar
         brightness = headset.tabs.groups["brightness"].buttons()
@@ -943,7 +940,7 @@ class WindowTest(unittest.TestCase):
         return w
 
     def tab_texts(self, tabs):
-        return [tabs.tabText(i) for i in range(tabs.count())] if tabs is not None else []
+        return [tabs.tabText(i) for i in range(tabs.count())] if isinstance(tabs, QTabWidget) else []
 
     def test_audio_tab_comes_first_in_the_a50x_column_while_sound_is_available(self):
         w = self.audio_window()

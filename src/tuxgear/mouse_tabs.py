@@ -1,16 +1,16 @@
-"""Mouse settings tabs below a mouse's card. Edits go to MouseService; its signals update the controls."""
+"""Mouse settings as plain sections on a mouse's page. Edits go to MouseService; its signals update the controls."""
 from bisect import bisect_left
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QValidator
 from PyQt6.QtWidgets import (QButtonGroup, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QPushButton, QSlider,
-                             QSpinBox, QTabWidget, QVBoxLayout, QWidget)
+                             QSpinBox, QVBoxLayout, QWidget)
 
-from tuxgear.controls.hidpp_mouse import LOD_CHOICES, VERIFIED_MICE, lod_name
+from tuxgear.controls.hidpp_mouse import LOD_CHOICES, lod_name
 from tuxgear.i18n import tr
 from tuxgear.profiles import MAX_STAGES, Analog
 from tuxgear.theme import GAP
-from tuxgear.widgets import (OptionRow, add_row, control, new_form, option_button, section_label, theme_icon, tone,
+from tuxgear.widgets import (OptionRow, add_row, control, new_form, option_button, section_label, tone,
                              value_label, wheel_needs_focus, wrapping_label)
 
 STAGES_PER_ROW = 3  # when five stages in one row do not fit the column
@@ -43,15 +43,14 @@ class ChoiceSpinBox(QSpinBox):
         return self.textFromValue(min(self.choices, key=lambda c: abs(c - v)))
 
 
-class MouseTabs(QTabWidget):
-    """Only settings that work on the device get a tab (DPI always, analog buttons when the mouse has them)."""
+class MouseSettings(QWidget):
+    """Sections for the settings that work on the device (DPI always, buttons when the mouse has analog ones)."""
 
     def __init__(self, state, mice) -> None:
         super().__init__()
         self.state, self.mice, self.uid = state, mice, state.ref.unit_id
         # Fixed at build: a flip of "Experimental drivers" makes the window build a new column.
         self.writable = state.writable
-        self._problem_labels: list[QLabel] = []
         self._lines: list[str] = []
         self._values: dict[str, QLabel] = {}  # read-only mode: setting -> value label
         self.stage_group = QButtonGroup(self)
@@ -59,10 +58,21 @@ class MouseTabs(QTabWidget):
         self.add_button = self.remove_button = self.dpi_box = self.stage_row = None
         self.sliders: list[tuple[QSlider, QSlider, QSlider]] = []
         self._slider_values: list[tuple[QLabel, QLabel, QLabel]] = []
-        self.tabBar().setCursor(Qt.CursorShape.PointingHandCursor)
-        self.addTab(self._page(self._dpi_form()), theme_icon("speedometer"), tr("DPI"))
+        box = QVBoxLayout(self)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(GAP)
+        self.problem_label = tone(value_label(), "error")  # the latest problem lines for this mouse, at the top
+        self.problem_label.hide()
+        box.addWidget(self.problem_label)
+        if not self.writable:
+            box.addWidget(tone(wrapping_label(tr("Changing settings needs Experimental drivers for this mouse.")),
+                               "warn"))
+        box.addWidget(section_label(tr("Sensitivity (DPI)")))
+        box.addLayout(self._dpi_form())
         if state.analog:
-            self.addTab(self._page(self._analog_box()), theme_icon("input-mouse"), tr("Analog buttons"))
+            box.addWidget(section_label(tr("Buttons")))
+            box.addLayout(self._analog_box())
+        box.addStretch()
         self._refresh()
         mice.changed.connect(self.show_state)
         mice.problem.connect(self._problem)
@@ -70,21 +80,8 @@ class MouseTabs(QTabWidget):
 
     # --- building -------------------------------------------------------------------------------
 
-    def _page(self, content) -> QWidget:
-        page = QWidget()
-        box = QVBoxLayout(page)
-        box.setContentsMargins(0, GAP, 0, 0)
-        box.setSpacing(GAP)
-        problem = tone(value_label(), "error")  # the latest problem lines for this mouse, at the top of every tab
-        problem.hide()
-        self._problem_labels.append(problem)
-        box.addWidget(problem)
-        if not self.writable:
-            box.addWidget(tone(wrapping_label(tr("Changing settings needs Experimental drivers for this mouse.")),
-                               "warn"))
-        box.addLayout(content)
-        box.addStretch()
-        return page
+    def _note(self, form: QFormLayout, text: str) -> None:
+        form.addRow(tone(wrapping_label(text), "muted"))
 
     def _value_row(self, form: QFormLayout, key: str, text: str) -> None:
         self._values[key] = value_label()
@@ -95,7 +92,6 @@ class MouseTabs(QTabWidget):
         if not self.writable:
             self._value_row(form, "dpi", tr("DPI"))
         else:
-            form.addRow(section_label(tr("DPI stages")))
             # All created up front, extra ones hidden: the Tab order stays put. The list owns them until the row does.
             chips = [option_button("", "", widest="00000 DPI") for _ in range(MAX_STAGES)]
             for i, chip in enumerate(chips):
@@ -114,32 +110,32 @@ class MouseTabs(QTabWidget):
             buttons.addStretch()
             form.addRow(buttons)
             if s.dpi_choices:
-                self.dpi_box = wheel_needs_focus(control(ChoiceSpinBox(s.dpi_choices), tr("Stage DPI")))
+                self.dpi_box = wheel_needs_focus(control(ChoiceSpinBox(s.dpi_choices), tr("DPI of this stage")))
                 self.dpi_box.setMaximumWidth(200)  # five digits; a wider field reads like a text field
                 self.dpi_box.valueChanged.connect(self._dpi_changed)
                 # Leaving the field commits like Enter but Qt keeps the "modified" flag; the typing guard in
                 # _show_stages must protect only text not sent yet.
                 self.dpi_box.editingFinished.connect(lambda: self.dpi_box.lineEdit().setModified(False))
-                add_row(form, tr("Stage DPI"), self.dpi_box)
-        if s.rate_hz:
-            self._value_row(form, "rate", tr("Report rate"))  # read-only: the mouse keeps its rate on writes
+                add_row(form, tr("DPI of this stage"), self.dpi_box)
         # shortcut: MouseState has no lift-off capability flag; upgrade when the device reports its levels.
         if s.lod in LOD_CHOICES:
             if self.writable:
-                levels = [option_button(lod_name(lod), f"{tr('Lift-off distance')} {lod_name(lod)}")
+                levels = [option_button(lod_name(lod), f"{tr('Lift-off height')} {lod_name(lod)}")
                           for lod in LOD_CHOICES]
                 for lod, b in zip(LOD_CHOICES, levels):
                     self.lod_group.addButton(b, lod)
                 self.lod_group.idClicked.connect(self._lod_picked)
-                add_row(form, tr("Lift-off distance"), OptionRow(levels, len(levels)))
+                add_row(form, tr("Lift-off height"), OptionRow(levels, len(levels)))
             else:
-                self._value_row(form, "lod", tr("Lift-off distance"))
-        self._value_row(form, "verification", tr("Settings verification"))  # the card has the battery one
+                self._value_row(form, "lod", tr("Lift-off height"))
+            self._note(form, tr("How high you can lift the mouse before it stops tracking."))
         return form
 
     def _analog_box(self) -> QVBoxLayout:
         box = QVBoxLayout()
         names = (tr("Actuation point"), tr("Rapid trigger"), tr("Haptics"))
+        lines = (tr("How far you press the button before it clicks."),
+                 tr("How far the button rises before it can click again."), tr("How strong the click feels."))
         for b in range(len(self.state.analog)):
             button = (tr("Left button"), tr("Right button"))[b]
             group, form = QGroupBox(button), new_form()
@@ -148,6 +144,7 @@ class MouseTabs(QTabWidget):
             if not self.writable:
                 for i, name in enumerate(names):
                     self._value_row(form, f"analog{b}.{i}", name)
+                    self._note(form, lines[i])
                 continue
             sliders, values = [], []
             for i, (name, lowest, top) in enumerate(zip(names, (1, 1, 0), self.state.analog_limits)):
@@ -167,6 +164,7 @@ class MouseTabs(QTabWidget):
                 label = QLabel(name)
                 label.setBuddy(slider)
                 form.addRow(label, field)
+                self._note(form, lines[i])
                 sliders.append(slider)
                 values.append(value)
             self.sliders.append(tuple(sliders))
@@ -193,8 +191,7 @@ class MouseTabs(QTabWidget):
         """Show the confirmed values; signals are blocked so nothing is sent back to the mouse."""
         s = self.state
         self._shown = (s, self.mice.requested(self.uid))
-        verification = tr("verified") if s.ref.model in VERIFIED_MICE else tr("experimental")
-        texts = {"dpi": str(s.dpi), "rate": f"{s.rate_hz} Hz", "lod": lod_name(s.lod), "verification": verification}
+        texts = {"dpi": str(s.dpi), "lod": lod_name(s.lod)}
         texts.update({f"analog{b}.{i}": str(v) for b, a in enumerate(s.analog)
                       for i, v in enumerate((a.actuation, a.rapid_trigger, a.haptics))})
         for key, label in self._values.items():
@@ -250,9 +247,8 @@ class MouseTabs(QTabWidget):
         self._refresh()  # an edit the store refused (no "Own profile" file) was never sent: show the confirmed values
 
     def _show_lines(self) -> None:
-        for label in self._problem_labels:
-            label.setText("\n".join(self._lines))
-            label.setVisible(bool(self._lines))
+        self.problem_label.setText("\n".join(self._lines))
+        self.problem_label.setVisible(bool(self._lines))
 
     # --- edits ----------------------------------------------------------------------------------
 
@@ -302,5 +298,5 @@ class MouseTabs(QTabWidget):
             self._edit(self.mice.set_analog, button, value)
 
 
-def build_tabs(state, mice) -> MouseTabs:
-    return MouseTabs(state, mice)
+def build_mouse_settings(state, mice) -> MouseSettings:
+    return MouseSettings(state, mice)

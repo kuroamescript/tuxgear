@@ -15,7 +15,7 @@ from tuxgear.headset_tabs import build_headset_tabs
 from tuxgear.i18n import tr
 from tuxgear.model import Reading
 from tuxgear.mouse_service import MouseState
-from tuxgear.mouse_tabs import build_tabs
+from tuxgear.mouse_tabs import build_mouse_settings
 from tuxgear.pages import ProfilesPage, SettingsPage, store_problem
 from tuxgear.service import ScanService
 from tuxgear.sound_page import SoundPage
@@ -203,7 +203,7 @@ class DeviceColumn(QWidget):
         self._box.addWidget(self.card)
         self.tabs = None
         if mouse is not None:
-            self.tabs = build_tabs(mouse, mice)
+            self.tabs = build_mouse_settings(mouse, mice)
             self.tabs.setEnabled(mouse.answering)
         elif headset is not None or sound_state is not None:
             self.tabs = build_headset_tabs(headset, headsets, sound_state, sound)
