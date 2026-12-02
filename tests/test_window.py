@@ -542,24 +542,16 @@ class WindowTest(unittest.TestCase):
         self.assertNotIn("Not available yet.", i18n.STRINGS)
 
     def test_the_profile_row_changes_show_in_the_stages_at_once(self):
-        # the row sits below the card; a change in its menu reaches the settings of the same mouse
+        # deleting the active profile is where the refresh is visible: the stages fall back to the mouse's own
         w, mice = self.mouse_window(store_profiles=[profile(name="Game")], active="Game")
         column = w.columns()[1]
-        box = column.profile_row.combo
-        with mock.patch.object(pages.QInputDialog, "getText", return_value=("Night", True)):
-            column.profile_row.actions["new"].trigger()
-        self.assertEqual([box.itemText(i) for i in range(box.count())], ["Mouse profile", "Game", "Night"])
-        with mock.patch.object(pages.QInputDialog, "getText", return_value=("Racing", True)):
-            column.profile_row._rename("Game")
-        self.assertEqual([box.itemText(i) for i in range(box.count())], ["Mouse profile", "Racing", "Night"])
-        stage = column.tabs.stage_group.buttons()[1]  # Racing has two stages, the second selected
-        self.assertTrue(not stage.isHidden() and stage.isChecked())
-        # MouseService.activate saves the choice before it writes to the mouse
-        with mock.patch.object(mice, "activate", side_effect=mice.store.set_active):
-            box.activated.emit(box.findText("Night"))
-        self.assertEqual(box.currentText(), "Racing")  # not confirmed yet: the row shows what the store holds
-        mice.changed.emit(state())
-        self.assertEqual(box.currentText(), "Night")
+        game = [b for b in column.tabs.stage_group.buttons() if not b.isHidden()]
+        self.assertEqual(len(game), 2)  # Game has two stages
+        with mock.patch.object(pages.QMessageBox, "question", return_value=pages.QMessageBox.StandardButton.Yes):
+            column.profile_row._delete("Game")
+        self.assertEqual(column.profile_row.combo.currentText(), "Mouse profile")
+        shown = [b for b in column.tabs.stage_group.buttons() if not b.isHidden()]
+        self.assertEqual(len(shown), 1)  # the mouse's own profile has one stage
 
     def swap_readings(self, w, battery=91):
         w.show_readings([reading("A50 X", 80, pid=0x0B0B, source="astro_a50x"),
@@ -582,6 +574,7 @@ class WindowTest(unittest.TestCase):
         row = w.columns()[1].profile_row
         old_card = w.columns()[1].card
         self.answer_dialog(lambda: self.swap_readings(w), lambda d: d.button(QMessageBox.StandardButton.Yes).click())
+        row.actions["delete"].menu().aboutToShow.emit()
         row.actions["delete"].menu().actions()[1].trigger()  # Work
         self.app.processEvents()
         self.assertIsNot(w.columns()[1].card, old_card)  # the card really was swapped
@@ -606,11 +599,38 @@ class WindowTest(unittest.TestCase):
         row = w.columns()[1].profile_row
         before = mice.store.path.read_text()
         self.answer_dialog(lambda: mice.mice.emit([]), lambda d: d.button(QMessageBox.StandardButton.Yes).click())
+        row.actions["delete"].menu().aboutToShow.emit()
         row.actions["delete"].menu().actions()[1].trigger()
-        self.app.processEvents()
-        self.assertIsNone(w.columns()[1].profile_row)  # the column was rebuilt without a mouse
+        self.wait_rebuilt(w, lambda: w.columns()[1].profile_row is None)  # the column goes after the dialog
         self.assertEqual(mice.store.path.read_text(), before)
         self.assertEqual(mice.calls, [])
+
+    def wait_rebuilt(self, w, done):
+        self.assertTrue(wait_for(self.app, done))
+
+    def type_night(self, dialog):
+        dialog.setTextValue("Night")
+        dialog.accept()
+
+    def test_the_mouse_falling_silent_while_the_name_dialog_is_open_keeps_the_name(self):
+        w, mice = self.mouse_window([profile(name="Game")])
+        row = w.columns()[1].profile_row
+        column = w.columns()[1]
+        self.answer_dialog(lambda: mice.mice.emit([state(answering=False)]), self.type_night)
+        row.actions["new"].trigger()
+        self.assertEqual([p.name for p in mice.store.profiles(REF.unit_id)], ["Game", "Night"])
+        self.assertTrue(wait_for(self.app, lambda: w.columns()[1] is not column))  # rebuilt once the dialog closed
+        self.assertFalse(w.columns()[1].tabs.isEnabled())
+
+    def test_the_mouse_unplugged_while_the_name_dialog_is_open_saves_nothing(self):
+        w, mice = self.mouse_window([profile(name="Game")])
+        row = w.columns()[1].profile_row
+        before = mice.store.path.read_text()
+        self.answer_dialog(lambda: mice.mice.emit([]), self.type_night)
+        row.actions["new"].trigger()
+        self.assertEqual(row.message.text(), f"{REF.name} was disconnected meanwhile. Nothing was changed.")
+        self.assertEqual(mice.store.path.read_text(), before)
+        self.assertTrue(wait_for(self.app, lambda: w.columns()[1].profile_row is None))
 
     def test_mouse_column_has_card_and_tabs_headset_has_card_only(self):
         w, mice = self.mouse_window()

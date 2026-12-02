@@ -56,7 +56,7 @@ class ProfileRowTest(unittest.TestCase):
             store.set_active(UID, active)
         mice = PageMice(store)
         row = pages.ProfileRow(mouse or state(), mice)
-        self.addCleanup(row.deleteLater)
+        self.addCleanup(lambda: pages.sip.isdeleted(row) or row.deleteLater())
         self.changed = []
         row.changed.connect(self.changed.append)
         row.show()
@@ -70,10 +70,12 @@ class ProfileRowTest(unittest.TestCase):
 
     def listed(self, row, key):
         """The profile names in the submenu of Rename, Duplicate or Delete."""
+        row.actions[key].menu().aboutToShow.emit()  # the entries are filled when the submenu opens
         return [a.text() for a in row.actions[key].menu().actions()]
 
     def choose(self, row, key, name):
-        row.actions[key].menu().actions()[self.listed(row, key).index(name)].trigger()
+        names = self.listed(row, key)
+        row.actions[key].menu().actions()[names.index(name.replace("&", "&&"))].trigger()
 
     def test_combo_lists_mouse_profile_first_and_shows_the_active_one(self):
         row, _, _ = self.make(names=("Game", "Work"), active="Work")
@@ -255,6 +257,55 @@ class ProfileRowTest(unittest.TestCase):
         self.assertTrue(row.message.isVisible())
         row.combo.activated.emit(0)
         self.assertFalse(row.message.isVisible())
+
+    def test_delete_asks_first_and_names_profile(self):
+        row, mice, store = self.make(names=("Game", "Work"), active="Work")
+        with mock.patch.object(pages.QMessageBox, "question", return_value=NO) as ask:
+            self.choose(row, "delete", "Work")
+        self.assertIn('"Work"', ask.call_args.args[2])
+        self.assertEqual(len(store.profiles(UID)), 2)
+        self.assertEqual(self.changed, [])
+
+    def test_delete_active_returns_to_mouse_profile(self):
+        row, mice, store = self.make(names=("Game", "Work"), active="Game")
+        with mock.patch.object(pages.QMessageBox, "question", return_value=YES) as ask:
+            self.choose(row, "delete", "Game")
+        text = ask.call_args.args[2]
+        self.assertIn('"Game"', text)
+        self.assertIn("Mouse profile", text)  # deleting the active one says where the mouse goes
+        self.assertEqual([p.name for p in store.profiles(UID)], ["Work"])
+        self.assertIsNone(store.active(UID))
+        self.assertEqual(mice.calls, [("activate", UID, None)])  # the mouse really returns to its own profile
+        self.assertEqual(self.texts(row), ["Mouse profile", "Work"])
+        self.assertEqual(row.combo.currentText(), "Mouse profile")
+        self.assertEqual(self.changed, [UID])
+
+    def test_the_submenu_entry_survives_its_own_action(self):
+        # the list is rebuilt only when opened: refilling inside the triggered slot would free the entry
+        row, _, store = self.make(names=("Game", "Work"), active="Game")
+        sub = row.actions["duplicate"].menu()
+        self.listed(row, "duplicate")
+        entry = sub.actions()[0]
+        entry.trigger()
+        self.assertIn(entry, sub.actions())
+        self.assertEqual([p.name for p in store.profiles(UID)], ["Game", "Work", "Game 2"])
+
+    def test_an_ampersand_in_a_name_is_shown_and_used_as_typed(self):
+        row, _, store = self.make(names=("Fast & Loud",))
+        self.assertEqual(self.listed(row, "rename"), ["Fast && Loud"])
+        self.choose(row, "duplicate", "Fast & Loud")
+        self.assertEqual([p.name for p in store.profiles(UID)], ["Fast & Loud", "Fast & Loud 2"])
+
+    def test_a_row_deleted_while_the_dialog_is_open_saves_nothing(self):
+        row, mice, store = self.make()
+        before = store.path.read_text()
+
+        def dialog(*_, **__):
+            pages.sip.delete(row)  # the page was torn down while the dialog was open
+            return ("Night", True)
+        with mock.patch.object(pages.QInputDialog, "getText", side_effect=dialog):
+            row._new()  # directly: a trigger on a deleted row would be a Qt slot error
+        self.assertEqual(store.path.read_text(), before)
 
     def test_set_state_follows_the_mouse(self):
         # was: the page's empty state and presence handling

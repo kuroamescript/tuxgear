@@ -79,6 +79,7 @@ class ProfileRow(QWidget):
         self.actions = {"new": menu.addAction(tr("New profile"), self._new)}
         for key, sub in self._lists.items():
             self.actions[key] = menu.addMenu(sub)
+            sub.aboutToShow.connect(lambda k=key: self._fill_list(k))
         row.addWidget(label)
         row.addWidget(self.combo, 2)
         row.addWidget(self.menu_button)
@@ -112,18 +113,23 @@ class ProfileRow(QWidget):
             self.combo.addItem(name, name)
         self.combo.setCurrentIndex(max(0, self.combo.findData(self._active())))
         self.combo.blockSignals(False)
-        slots = {"rename": self._rename, "duplicate": self._duplicate, "delete": self._delete}
-        for key, sub in self._lists.items():
-            sub.clear()
-            for name in names:
-                sub.addAction(name, lambda _checked=False, n=name, f=slots[key]: f(n))
         self._update_actions()
+
+    def _fill_list(self, key: str) -> None:
+        """Filled when opened, never while an entry of it is being triggered (that would free the entry)."""
+        sub, slot = self._lists[key], {"rename": self._rename, "duplicate": self._duplicate,
+                                       "delete": self._delete}[key]
+        sub.clear()
+        for p in self.store.profiles(self.uid):
+            sub.addAction(p.name.replace("&", "&&"),  # "&" would mark a shortcut letter
+                          lambda _checked=False, n=p.name: slot(n))
 
     def _update_actions(self, *_) -> None:
         writable = not self.store.broken and self._state is not None
         self.actions["new"].setEnabled(writable)
-        for key, sub in self._lists.items():
-            self.actions[key].setEnabled(writable and not sub.isEmpty())
+        saved = writable and bool(self.store.profiles(self.uid))
+        for key in self._lists:
+            self.actions[key].setEnabled(saved)
 
     # --- mice -----------------------------------------------------------------------------------
 

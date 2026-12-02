@@ -2,9 +2,9 @@
 headset services."""
 from dataclasses import replace
 
-from PyQt6.QtCore import QEvent, QSize, Qt
+from PyQt6.QtCore import QEvent, QSize, Qt, QTimer
 from PyQt6.QtGui import QFont, QIcon
-from PyQt6.QtWidgets import (QAbstractSlider, QFrame, QGridLayout, QHBoxLayout, QLabel,
+from PyQt6.QtWidgets import (QAbstractSlider, QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel,
                              QListWidget, QListWidgetItem, QMainWindow, QPushButton, QScrollArea, QSizePolicy,
                              QStackedWidget, QVBoxLayout, QWidget)
 
@@ -69,12 +69,12 @@ def device_kind(reading: Reading, mouse: MouseState | None) -> str:
 
 
 class DeviceCard(QFrame):
-    """Drawing of the device kind, name, status, battery glyph and details; a mouse adds its profile."""
+    """Drawing of the device kind, name, status, battery glyph and details."""
 
-    def __init__(self, reading: Reading, mouse: MouseState | None = None, mice=None) -> None:
+    def __init__(self, reading: Reading, mouse: MouseState | None = None) -> None:
         super().__init__()
         self.setObjectName("card")
-        self.reading, self.mice = reading, mice
+        self.reading = reading
         self.uid = mouse.ref.unit_id if mouse is not None else None
         self.setToolTip(reading.name)
         self.setAccessibleName(reading.name)  # the visible name may be elided
@@ -162,7 +162,7 @@ class DeviceColumn(QWidget):
         self._box = QVBoxLayout(self)
         self._box.setContentsMargins(0, 0, 0, 0)
         self._box.setSpacing(theme.GAP)
-        self.card = DeviceCard(reading, mouse, mice)
+        self.card = DeviceCard(reading, mouse)
         self._box.addWidget(self.card)
         # Below the card, not in it: a rescan swaps the card, and the row may have a dialog open.
         self.profile_row = ProfileRow(mouse, mice) if mouse is not None else None
@@ -191,7 +191,7 @@ class DeviceColumn(QWidget):
             self.tabs.show_state(mouse or headset)
         if reading == self.reading:
             return
-        card = DeviceCard(reading, mouse, self.mice)
+        card = DeviceCard(reading, mouse)
         self._box.replaceWidget(self.card, card)
         self.card.setParent(None)  # out of the tree now, so lookups and the focus chain never see it
         self.card.deleteLater()
@@ -446,6 +446,12 @@ class MainWindow(QMainWindow):
         # carries its hidraw node.
         return self._headset_states[0] if reading.source in HEADSET_SOURCES and self._headset_states else None
 
+    _rebuild_waits = False
+
+    def _rebuild_later(self) -> None:
+        self._rebuild_waits = False
+        self._show_columns()
+
     def _show_columns(self) -> None:
         rows = [(r, self._mouse_for(r), self._headset_for(r)) for r in self._readings]
         audio = self._audio()
@@ -456,6 +462,13 @@ class MainWindow(QMainWindow):
             # Same devices as shown: update in place, so a rescan never resets an open tab or the focus.
             for column, (r, m, h) in zip(self._columns, rows):
                 column.set_reading(r, m, h)
+        elif QApplication.activeModalWidget() is not None:
+            # A profile dialog is open and its row lives in a column: rebuild after it closes, or what the user typed
+            # would be lost. shortcut: polls every 250 ms, upgrade if more dialogs ever need this.
+            if not self._rebuild_waits:
+                self._rebuild_waits = True
+                QTimer.singleShot(250, self._rebuild_later)
+            return
         else:
             for column in self._columns:
                 self._grid.removeWidget(column)
