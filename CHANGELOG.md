@@ -33,6 +33,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - A50 X, Microphone and Lighting tabs: screen readers read the line under the options together with each option ("unknown", or that the shown value was last set in TuxGear).
 
 ### Changed
+- New window design: one dark look on every desktop, a sidebar with the version, device cards with a drawing of the headset or mouse and a small battery that turns amber at 20 % and below, options as rows of buttons, the equalizer preset as a list and a dB scale beside the bands. The window can no longer be made smaller than 644 × 420 pixels.
 - TuxGear no longer only reads. On a click it writes the mouse setting you changed (DPI, lift-off, analog buttons, and the onboard profile mode to switch to host mode and back). In the background it writes only your saved active profile, when the mouse connects or TuxGear starts and "Apply the profile when the mouse connects" is on. Quitting writes nothing. Every write is read back. SECURITY.md and the README list exactly what is written.
 
 ### Security

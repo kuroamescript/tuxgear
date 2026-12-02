@@ -35,7 +35,7 @@ tuxgear --version       # print the version
 
 `tuxgear app` and `tuxgear tray` share one running instance: starting either one again brings the existing window to the front instead of starting a second copy. If a TuxGear tray from an older version is still running, quit it from its menu and start it again.
 
-The window shows every found device side by side with its name, battery bar, status, verification level, source and USB ID. A device without a battery value gets a hint for the next step. More devices than fit scroll with the mouse wheel or PageUp, PageDown, Home and End. Closing the window hides it and the tray keeps running; "Quit" in the tray menu exits. The installer can add an application menu entry that runs `tuxgear app`; autostart still starts only the tray.
+The window has its own dark look, the same on every desktop; it does not take the colours of your desktop theme. It shows every found device side by side with its name, a small battery with the percent, status, verification level, source and USB ID; headsets and mice also get a drawing of their kind. A device without a battery value gets a hint for the next step. More devices than fit scroll with the mouse wheel or PageUp, PageDown, Home and End. Closing the window hides it and the tray keeps running; "Quit" in the tray menu exits. The installer can add an application menu entry that runs `tuxgear app`; autostart still starts only the tray.
 
 `--experimental` (and the matching tray option, and the same switch on the Settings page) turns on experimental drivers. This version ships no experimental battery drivers. It does allow changing settings on mice that are not verified yet. Set `TUXGEAR_DEBUG=1` to print a debug log, for example when a device shows "no response".
 
