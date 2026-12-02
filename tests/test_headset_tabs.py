@@ -10,7 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 try:
     from PyQt6.QtCore import Qt
     from PyQt6.QtTest import QTest
-    from PyQt6.QtWidgets import QApplication, QLabel, QPushButton
+    from PyQt6.QtWidgets import QApplication, QLabel, QPushButton, QWidget
 except ImportError:
     headset_tabs = None
 else:
@@ -46,7 +46,7 @@ def found_service(test, store, base, refs=(REF,)):
 
 
 @unittest.skipIf(headset_tabs is None, "PyQt6 not installed")
-class HeadsetTabsTest(unittest.TestCase):
+class HeadsetSettingsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
@@ -68,7 +68,7 @@ class HeadsetTabsTest(unittest.TestCase):
         self.answers = []  # each click ends in `changed` or `problem`
         self.svc.changed.connect(self.answers.append)
         self.svc.problem.connect(lambda node, text: self.answers.append(text))
-        tabs = headset_tabs.build_headset_tabs(self.svc.requested(NODE), self.svc)
+        tabs = headset_tabs.build_headset_settings(self.svc.requested(NODE), self.svc)
         self.addCleanup(tabs.deleteLater)
         tabs.resize(320, 400)
         tabs.show()
@@ -79,7 +79,10 @@ class HeadsetTabsTest(unittest.TestCase):
         return tabs.groups[key].button(value)
 
     def problem_texts(self, tabs):
-        return [l.text() for l in tabs.problem_labels if not l.isHidden()]
+        return [] if tabs.problem_label.isHidden() else [tabs.problem_label.text()]
+
+    def headings(self, tabs):
+        return [l.text() for l in tabs.findChildren(QLabel) if l.property("role") == "section"]
 
     def settle(self, count):
         self.assertTrue(wait_for(self.app, lambda: len(self.answers) >= count))
@@ -87,46 +90,53 @@ class HeadsetTabsTest(unittest.TestCase):
     def sent(self):
         return [(f[4], f[8] if f[4] == 0x09 else f[6]) for f in self.base.sent]  # (command, value)
 
-    def test_tabs_rows_and_options(self):
+    def test_sections_in_order(self):
+        self.assertEqual(self.headings(self.build()), ["Microphone", "Lighting"])
+        with mock.patch.object(headset_tabs, "build_sound_tab", lambda *a: QWidget()):
+            only = headset_tabs.HeadsetSettings(None, self.svc, object(), object())
+            both = headset_tabs.HeadsetSettings(self.svc.requested(NODE), self.svc, object(), object())
+        for w in (only, both):
+            self.addCleanup(w.deleteLater)
+        self.assertEqual(self.headings(only), ["Sound"])
+        self.assertEqual(self.headings(both), ["Sound", "Microphone", "Lighting"])
+        self.assertIsNotNone(both.sound_tab)
+
+    def test_rows_and_options(self):
         tabs = self.build()
-        self.assertEqual([tabs.tabText(i) for i in range(tabs.count())], ["Microphone", "Lighting"])
         self.assertEqual([b.text() for b in tabs.groups["sidetone"].buttons()], ["Off", "1", "2", "3", "4", "5", "6"])
         self.assertEqual([b.text() for b in tabs.groups["brightness"].buttons()],
                          ["Off", "25 %", "50 %", "75 %", "100 %"])
         self.assertEqual([tabs.groups["sidetone"].id(b) for b in tabs.groups["sidetone"].buttons()], list(range(7)))
         self.assertEqual([b.text() for b in tabs.groups["noise_gate"].buttons()], ["Off", "Night", "Home", "Tournament"])
         self.assertEqual([tabs.groups["noise_gate"].id(b) for b in tabs.groups["noise_gate"].buttons()], [0, 1, 2, 4])
-        self.assertEqual(self.button(tabs, "sidetone", 3).accessibleName(), "Sidetone 3")
-        self.assertEqual(self.button(tabs, "sidetone", 0).accessibleName(), "Sidetone Off")
+        self.assertEqual(self.button(tabs, "sidetone", 3).accessibleName(), "Hear your own voice 3")
+        self.assertEqual(self.button(tabs, "sidetone", 0).accessibleName(), "Hear your own voice Off")
         self.assertEqual(self.button(tabs, "noise_gate", 4).accessibleName(), "Noise filter Tournament")
         self.assertEqual(self.button(tabs, "brightness", 50).accessibleName(), "Brightness 50 %")
         buddies = {l.text(): l.buddy() for l in tabs.findChildren(QLabel) if l.buddy() is not None}
-        self.assertEqual(set(buddies), {"Sidetone", "Noise filter", "Base station brightness"})
-        self.assertTrue(buddies["Sidetone"].isAncestorOf(self.button(tabs, "sidetone", 3)))
+        self.assertEqual(set(buddies), {"Hear your own voice", "Noise filter", "Base station brightness"})
+        self.assertTrue(buddies["Hear your own voice"].isAncestorOf(self.button(tabs, "sidetone", 3)))
         self.assertTrue(buddies["Noise filter"].isAncestorOf(self.button(tabs, "noise_gate", 1)))
-        microphone = tabs.widget(0)  # the noise filter row sits under the sidetone row
-        self.assertTrue(microphone.isAncestorOf(buddies["Noise filter"]))
-        self.assertLess(buddies["Sidetone"].y(), buddies["Noise filter"].y())
-        self.assertEqual(len(tabs.problem_labels), 2)  # one problem line per tab, not per row
+        # the noise filter row sits under the sidetone row
+        self.assertLess(buddies["Hear your own voice"].y(), buddies["Noise filter"].y())
         for b in tabs.findChildren(QPushButton):
             self.assertTrue(b.isCheckable())
             self.assertEqual(b.cursor().shape(), Qt.CursorShape.PointingHandCursor)
-            self.assertTrue(b.focusPolicy() & Qt.FocusPolicy.TabFocus)
-        self.assertEqual(tabs.tabBar().cursor().shape(), Qt.CursorShape.PointingHandCursor)
+            self.assertTrue(b.focusPolicy() & Qt.FocusPolicy.ClickFocus)  # Qt's roving Tab stop: one per group
 
     def test_german_texts(self):
         os.environ["LC_ALL"] = "de_DE.UTF-8"
         tabs = self.build({"brightness": 50})
-        self.assertEqual([tabs.tabText(i) for i in range(tabs.count())], ["Mikrofon", "Beleuchtung"])
+        self.assertEqual(self.headings(tabs), ["Mikrofon", "Beleuchtung"])
         self.assertEqual(self.button(tabs, "sidetone", 0).text(), "Aus")
-        self.assertEqual(self.button(tabs, "sidetone", 0).accessibleName(), "Sidetone Aus")
-        self.assertEqual(self.button(tabs, "sidetone", 3).accessibleName(), "Sidetone 3")
+        self.assertEqual(self.button(tabs, "sidetone", 0).accessibleName(), "Eigene Stimme im Kopfhörer hören Aus")
+        self.assertEqual(self.button(tabs, "sidetone", 3).accessibleName(), "Eigene Stimme im Kopfhörer hören 3")
         self.assertEqual(self.button(tabs, "brightness", 50).accessibleName(), "Helligkeit 50 %")
         self.assertEqual([b.text() for b in tabs.groups["noise_gate"].buttons()], ["Aus", "Nacht", "Zuhause", "Turnier"])
         self.assertEqual(self.button(tabs, "noise_gate", 2).accessibleName(), "Geräuschfilter Zuhause")
         self.assertEqual(tabs.values["noise_gate"].text(), "unbekannt")
         texts = [l.text() for l in tabs.findChildren(QLabel)]
-        self.assertIn("Sidetone", texts)
+        self.assertIn("Eigene Stimme im Kopfhörer hören", texts)
         self.assertIn("Geräuschfilter", texts)
         self.assertIn("Helligkeit der Basisstation", texts)
         self.assertEqual(tabs.values["sidetone"].text(), "unbekannt")
@@ -172,13 +182,11 @@ class HeadsetTabsTest(unittest.TestCase):
         self.assertEqual(tabs.values["sidetone"].text(), HINT)
         self.assertEqual(tabs.values["brightness"].text(), "unknown")
         self.assertEqual(self.store.headset(KEY), {"sidetone": 3})
-        tabs.setCurrentIndex(1)
         self.button(tabs, "brightness", 75).click()
         self.settle(2)
         self.assertEqual(self.sent(), [(0x09, 3), (0x0F, 75)])
         self.assertEqual(tabs.groups["brightness"].checkedId(), 75)
         self.assertEqual(self.problem_texts(tabs), [])
-        tabs.setCurrentIndex(0)
         self.button(tabs, "noise_gate", 2).click()
         self.assertEqual(tabs.values["noise_gate"].text(), "")  # not confirmed yet
         self.settle(3)
@@ -207,7 +215,7 @@ class HeadsetTabsTest(unittest.TestCase):
         self.assertTrue(wait_for(self.app, lambda: self.problem_texts(tabs)))
         self.assertEqual(tabs.groups["brightness"].checkedId(), 50)  # the stored value, nothing was changed
         self.assertEqual(self.store.headset(KEY), {"brightness": 50})
-        self.assertEqual(self.problem_texts(tabs), [NO_ACK, NO_ACK])  # the line sits on both tabs
+        self.assertEqual(self.problem_texts(tabs), [NO_ACK])
         # a first value that is not confirmed goes back to none checked
         self.button(tabs, "sidetone", 4).click()
         self.assertTrue(wait_for(self.app, lambda: tabs.groups["sidetone"].checkedId() == -1))
@@ -224,7 +232,7 @@ class HeadsetTabsTest(unittest.TestCase):
         for text in ("one", "two", "three", "four"):
             self.svc.problem.emit(NODE, text)
         self.svc.problem.emit("/nonexistent/other-node", "not ours")
-        self.assertEqual(tabs.problem_labels[0].text(), "two\nthree\nfour")
+        self.assertEqual(tabs.problem_label.text(), "two\nthree\nfour")
         self.answers.clear()
         self.button(tabs, "sidetone", 1).click()
         self.assertEqual(self.problem_texts(tabs), [])
@@ -256,7 +264,7 @@ class HeadsetTabsTest(unittest.TestCase):
     def test_a_base_the_service_does_not_know_shows_its_values_and_sends_nothing(self):
         svc = found_service(self, self.store, self.base, refs=())
         other = hs.HeadsetState(HeadsetRef("Logitech A50 X", "/nonexistent/tuxgear-other"), 3, None)
-        tabs = headset_tabs.build_headset_tabs(other, svc)
+        tabs = headset_tabs.build_headset_settings(other, svc)
         self.addCleanup(tabs.deleteLater)
         self.assertEqual(tabs.groups["sidetone"].checkedId(), 3)
         tabs.groups["sidetone"].button(5).click()

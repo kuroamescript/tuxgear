@@ -823,29 +823,27 @@ class WindowTest(unittest.TestCase):
     def test_headset_tabs_only_in_the_a50x_column_and_only_while_the_base_is_found(self):
         w, mice = self.headset_window()
         headset, mouse = w.columns()
-        self.assertIsInstance(headset.tabs, headset_tabs.HeadsetTabs)
-        self.assertNotIsInstance(mouse.tabs, headset_tabs.HeadsetTabs)
+        self.assertIsInstance(headset.tabs, headset_tabs.HeadsetSettings)
+        self.assertNotIsInstance(mouse.tabs, headset_tabs.HeadsetSettings)
         self.assertTrue(headset.tabs.isVisible())
         self.assertGreater(headset.tabs.y(), headset.card.y())  # tabs sit below the card
         self.assertIsNone(headset.card.profile_box)
-        # a rescan and a new discovery keep the tabs and the open tab
+        # a rescan and a new discovery keep the settings
         tabs = headset.tabs
-        tabs.setCurrentIndex(1)
         readings = [reading("A50 X", 81, pid=0x0B0B, source="astro_a50x"),
                     reading(REF.name, 97, pid=0xC54D, source="hidpp")]
         w.show_readings(readings)
         self.discover_bases([BASE])
         self.assertIs(w.columns()[0].tabs, tabs)
-        self.assertEqual(tabs.currentIndex(), 1)
         # another device of another source never gets them
         w.show_readings([readings[0], reading("Keyboard", 50, pid=1, source="kernel"), readings[1]])
-        self.assertIsInstance(w.columns()[0].tabs, headset_tabs.HeadsetTabs)
+        self.assertIsInstance(w.columns()[0].tabs, headset_tabs.HeadsetSettings)
         self.assertIsNone(w.columns()[1].tabs)
         # the base is gone: its column keeps the card only, and gets the tabs back with the base
         self.discover_bases([])
         self.assertIsNone(w.columns()[0].tabs)
         self.discover_bases([BASE])
-        self.assertIsInstance(w.columns()[0].tabs, headset_tabs.HeadsetTabs)
+        self.assertIsInstance(w.columns()[0].tabs, headset_tabs.HeadsetSettings)
 
     def test_headset_tabs_show_the_stored_value(self):
         w = self.make()
@@ -872,14 +870,13 @@ class WindowTest(unittest.TestCase):
     def test_keyboard_order_nav_headset_tabs_mouse_refresh(self):
         w, _ = self.headset_window()
         headset, mouse = w.columns()
-        microphone = headset.tabs.groups["sidetone"].buttons() + headset.tabs.groups["noise_gate"].buttons()
+        headset_stops = [b for g in ("sidetone", "noise_gate", "brightness") for b in headset.tabs.groups[g].buttons()]
         chain = self.tab_stops(w)
-        self.assertEqual(chain[:2 + len(microphone)], [w.nav, headset.tabs.tabBar(), *microphone])
-        self.assertEqual(chain[2 + len(microphone):4 + len(microphone)], [mouse.card.profile_box, mouse.tabs.stage_group.buttons()[0]])
+        self.assertEqual(chain[0], w.nav)
+        n = len(headset_stops)  # one section after the other in the same page
+        self.assertEqual(chain[1:1 + n], headset_stops)
+        self.assertEqual(chain[1 + n:3 + n], [mouse.card.profile_box, mouse.tabs.stage_group.buttons()[0]])
         self.assertEqual(chain[-1], w.refresh_button)
-        headset.tabs.setCurrentIndex(1)  # the shown tab's options follow its tab bar
-        brightness = headset.tabs.groups["brightness"].buttons()
-        self.assertEqual(self.tab_stops(w)[:2 + len(brightness)], [w.nav, headset.tabs.tabBar(), *brightness])
 
     def test_headset_column_not_clipped_at_minimum_size_under_both_styles(self):
         previous = self.app.style().name()
@@ -899,14 +896,11 @@ class WindowTest(unittest.TestCase):
                     headset = w.columns()[0]
                     self.assertLessEqual(headset.geometry().right(), w.overview.viewport().width())
                     self.assertLessEqual(headset.minimumSizeHint().width(), window.PANEL_MIN_WIDTH)
-                    for i in range(headset.tabs.count()):
-                        headset.tabs.setCurrentIndex(i)
-                        self.app.processEvents()
-                        for child in headset.tabs.currentWidget().findChildren(QWidget):
-                            if child.isVisible():  # a set minimum width replaces the hint, as in Qt's layouts
-                                need = child.minimumWidth() or child.minimumSizeHint().width()
-                                self.assertGreaterEqual(child.width(), need,
-                                                        (child, getattr(child, "text", lambda: "")()))
+                    for child in headset.tabs.findChildren(QWidget):
+                        if child.isVisible():  # a set minimum width replaces the hint, as in Qt's layouts
+                            need = child.minimumWidth() or child.minimumSizeHint().width()
+                            self.assertGreaterEqual(child.width(), need,
+                                                    (child, getattr(child, "text", lambda: "")()))
 
     def test_rebuilt_columns_no_longer_listen_to_the_headset_service(self):
         w, _ = self.headset_window()
@@ -940,14 +934,13 @@ class WindowTest(unittest.TestCase):
         return w
 
     def tab_texts(self, tabs):
-        return [tabs.tabText(i) for i in range(tabs.count())] if isinstance(tabs, QTabWidget) else []
+        return [l.text() for l in tabs.findChildren(QLabel) if l.property("role") == "section"] if tabs else []
 
     def test_audio_tab_comes_first_in_the_a50x_column_while_sound_is_available(self):
         w = self.audio_window()
         headset, mouse = w.columns()
-        self.assertEqual(self.tab_texts(headset.tabs), ["Audio", "Microphone", "Lighting"])
-        self.assertEqual(headset.tabs.currentIndex(), 0)
-        self.assertNotIn("Audio", self.tab_texts(mouse.tabs))
+        self.assertEqual(self.tab_texts(headset.tabs), ["Sound", "Equalizer", "Microphone", "Lighting"])
+        self.assertNotIn("Sound", self.tab_texts(mouse.tabs))
         tabs = headset.tabs
         self.sound.set_gain(0, 1.0)  # a new state with the same outputs keeps the column
         self.app.processEvents()
@@ -957,10 +950,10 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(self.tab_texts(w.columns()[0].tabs), ["Microphone", "Lighting"])
         self.audio.tools.add("pactl")
         refreshed(self.app, self.sound)
-        self.assertEqual(self.tab_texts(w.columns()[0].tabs), ["Audio", "Microphone", "Lighting"])
+        self.assertEqual(self.tab_texts(w.columns()[0].tabs), ["Sound", "Equalizer", "Microphone", "Lighting"])
         self.discover_bases([])  # the base is gone, the sound still works
-        self.assertEqual(self.tab_texts(w.columns()[0].tabs), ["Audio"])
-        self.assertNotIn("Audio", self.tab_texts(w.columns()[1].tabs))
+        self.assertEqual(self.tab_texts(w.columns()[0].tabs), ["Sound", "Equalizer"])
+        self.assertNotIn("Sound", self.tab_texts(w.columns()[1].tabs))
 
     def test_a_changed_profile_list_rebuilds_the_surround_row(self):
         w = self.audio_window()
@@ -977,7 +970,7 @@ class WindowTest(unittest.TestCase):
         tab, chain = tabs.sound_tab, self.tab_stops(w)
         outputs = [b for b in tab.outputs.buttons() if b in chain]  # an exclusive group is one Tab stop or more
         self.assertTrue(outputs)
-        expected = [w.nav, tabs.tabBar(), *outputs, tab.preset_box, tab.preamp, *tab.bands]
+        expected = [w.nav, *outputs, tab.preset_box, tab.preamp, *tab.bands]
         self.assertEqual(chain[:len(expected)], expected)
 
     def test_audio_column_not_clipped_under_both_styles(self):

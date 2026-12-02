@@ -11,7 +11,7 @@ from PyQt6.QtWidgets import (QAbstractSlider, QApplication, QComboBox, QFrame, Q
 from tuxgear import __version__, theme
 from tuxgear.controls.hidpp_mouse import LOD_CHOICES
 from tuxgear.headset_service import HeadsetState
-from tuxgear.headset_tabs import build_headset_tabs
+from tuxgear.headset_tabs import build_headset_settings
 from tuxgear.i18n import tr
 from tuxgear.model import Reading
 from tuxgear.mouse_service import MouseState
@@ -206,7 +206,7 @@ class DeviceColumn(QWidget):
             self.tabs = build_mouse_settings(mouse, mice)
             self.tabs.setEnabled(mouse.answering)
         elif headset is not None or sound_state is not None:
-            self.tabs = build_headset_tabs(headset, headsets, sound_state, sound)
+            self.tabs = build_headset_settings(headset, headsets, sound_state, sound)
         if self.tabs is not None:
             panel = QFrame()  # the tabs sit inside a panel, their bar on top of it
             panel.setObjectName("panel")
