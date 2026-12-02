@@ -320,6 +320,12 @@ class AppTest(unittest.TestCase):
         self.mice = mice
         return rc, events, qa, mw
 
+    def test_run_app_applies_the_theme_before_any_window(self):
+        seen = []  # (the application it styled, whether the window existed already)
+        with mock.patch.object(app.theme, "apply", side_effect=lambda qapp: seen.append((qapp, app.MainWindow.called))):
+            _, _, qa, _ = self.run_app_mocked()
+        self.assertEqual(seen, [(qa.return_value, False)])
+
     def test_run_app_waits_for_running_scans_after_the_event_loop(self):
         rc, events, _, _ = self.run_app_mocked()
         self.assertEqual(rc, 3)

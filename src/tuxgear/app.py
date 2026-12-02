@@ -8,6 +8,7 @@ from PyQt6.QtGui import QIcon
 from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtWidgets import QApplication, QSystemTrayIcon
 
+from tuxgear import theme
 from tuxgear.headset_service import HeadsetService
 from tuxgear.i18n import language
 from tuxgear.mouse_service import MouseService
@@ -124,6 +125,7 @@ def run_app(experimental: bool = False, show_window: bool = True) -> int:
     app.setDesktopFileName("tuxgear")  # lets Wayland compositors match the window to the menu entry
     app.setWindowIcon(QIcon.fromTheme("battery"))
     app.setQuitOnLastWindowClosed(False)
+    theme.apply(app)  # before any window: style, font, palette and stylesheet are read when a widget is polished
     qt_translator = install_qt_translator(app)  # noqa: F841 (kept alive for the whole run)
     # Listen before building the window and tray so the gap in which a second start sees nobody stays short.
     server = claim_instance(name)

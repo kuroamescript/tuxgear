@@ -23,3 +23,6 @@ version = { attr = "tuxgear.__version__" }
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+tuxgear = ["assets/*.svg"]
