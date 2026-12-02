@@ -5,12 +5,13 @@ The base station reports none of these values, so an option is checked only for 
 setting).
 """
 from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QButtonGroup, QGridLayout, QLabel, QPushButton, QTabWidget, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QButtonGroup, QLabel, QTabWidget, QVBoxLayout, QWidget
 
 from tuxgear.controls.astro_a50x import BRIGHTNESS_LEVELS, NOISE_GATE_LEVELS, SIDETONE_LEVELS
 from tuxgear.i18n import tr
 from tuxgear.sound_tab import build_sound_tab
-from tuxgear.widgets import add_row, control, new_form, value_label, wrapping_label
+from tuxgear.theme import GAP
+from tuxgear.widgets import OptionRow, option_button, theme_icon, tone, value_label, wrapping_label
 
 
 class HeadsetTabs(QTabWidget):
@@ -29,54 +30,57 @@ class HeadsetTabs(QTabWidget):
         self.sound_tab = None
         if sound_state is not None:
             self.sound_tab = build_sound_tab(sound_state, sound)
-            self.addTab(self.sound_tab, tr("Audio"))
+            self.addTab(self.sound_tab, theme_icon("view-media-equalizer"), tr("Audio"))
         if state is not None:
             off = tr("Off")
             gates = list(zip(NOISE_GATE_LEVELS, (off, tr("Night"), tr("Home"), tr("Tournament"))))
             self.addTab(self._page(
                 ("sidetone", tr("Sidetone"), tr("Sidetone"), [(v, str(v) if v else off) for v in SIDETONE_LEVELS]),
-                ("noise_gate", tr("Noise filter"), tr("Noise filter"), gates)), tr("Microphone"))
+                ("noise_gate", tr("Noise filter"), tr("Noise filter"), gates)),
+                theme_icon("audio-input-microphone"), tr("Microphone"))
             self.addTab(self._page(("brightness", tr("Base station brightness"), tr("Brightness"),
-                                    [(v, f"{v} %" if v else off) for v in BRIGHTNESS_LEVELS])), tr("Lighting"))
+                                    [(v, f"{v} %" if v else off) for v in BRIGHTNESS_LEVELS])),
+                        theme_icon("brightness-high"), tr("Lighting"))
             self._refresh()
         service.changed.connect(self.show_state)
         service.problem.connect(self._problem)
 
     def _page(self, *rows: tuple[str, str, str, list[tuple[int, str]]]) -> QWidget:
-        """One tab: the problem line, then one row of options per (key, label, name, options)."""
+        """One tab: the problem line, then per (key, label, name, options) its label above a row of options."""
         page = QWidget()
         box = QVBoxLayout(page)
-        problem = value_label()  # the latest problem lines for this base, at the top of every tab
+        box.setContentsMargins(0, GAP, 0, 0)
+        box.setSpacing(GAP)
+        problem = tone(value_label(), "error")  # the latest problem lines for this base, at the top of every tab
         problem.hide()
         self.problem_labels.append(problem)
         box.addWidget(problem)
-        form = new_form()
         for key, label, name, options in rows:
-            add_row(form, label, self._options(key, name, options))
-        box.addLayout(form)
+            field = self._options(key, name, options)
+            title = QLabel(label)
+            title.setBuddy(field)  # labelled-by relation for screen readers
+            column = QVBoxLayout()
+            column.setSpacing(8)
+            column.addWidget(title)
+            column.addWidget(field)
+            box.addLayout(column)
         box.addStretch()
         return page
 
     def _options(self, key: str, name: str, options: list[tuple[int, str]]) -> QWidget:
         group = self.groups[key] = QButtonGroup(self)
-        grid = QGridLayout()
-        per_row = (len(options) + 1) // 2  # two rows: seven options in one row do not fit the narrowest column
-        for i, (value, text) in enumerate(options):
-            b = control(QPushButton(text), f"{name} {text}")
-            b.setCheckable(True)
-            b.setAutoDefault(True)  # Enter presses it too, like Space
-            # Styles give text buttons a ~80 px floor; these short texts need less, so a row fits a narrow column.
-            margin = b.style().pixelMetric(b.style().PixelMetric.PM_ButtonMargin)
-            b.setMinimumWidth(max(b.fontMetrics().horizontalAdvance(t) for _, t in options) + 2 * margin)
+        buttons = []
+        for value, text in options:
+            b = option_button(text, f"{name} {text}")
             group.addButton(b, value)
-            grid.addWidget(b, i // per_row, i % per_row)
-        grid.setColumnStretch(per_row, 1)  # buttons keep their own width in a wide column
+            buttons.append(b)
         group.idClicked.connect(lambda value: self._pick(key, value))
         field = QWidget()
         column = QVBoxLayout(field)
         column.setContentsMargins(0, 0, 0, 0)
-        column.addLayout(grid)
-        self.values[key] = wrapping_label()
+        column.setSpacing(6)
+        column.addWidget(OptionRow(buttons, (len(options) + 1) // 2))  # two rows when one does not fit
+        self.values[key] = tone(wrapping_label(), "small")
         column.addWidget(self.values[key])
         return field
 

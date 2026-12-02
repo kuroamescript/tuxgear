@@ -3,15 +3,17 @@ from bisect import bisect_left
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QValidator
-from PyQt6.QtWidgets import (QButtonGroup, QComboBox, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
-                             QPushButton, QSlider, QSpinBox, QTabWidget, QVBoxLayout, QWidget)
+from PyQt6.QtWidgets import (QButtonGroup, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QPushButton, QSlider,
+                             QSpinBox, QTabWidget, QVBoxLayout, QWidget)
 
 from tuxgear.controls.hidpp_mouse import LOD_CHOICES, VERIFIED_MICE, lod_name
 from tuxgear.i18n import tr
 from tuxgear.profiles import MAX_STAGES, Analog
-from tuxgear.widgets import add_row, control, new_form, value_label, wheel_needs_focus, wrapping_label
+from tuxgear.theme import GAP
+from tuxgear.widgets import (OptionRow, add_row, control, new_form, option_button, section_label, theme_icon, tone,
+                             value_label, wheel_needs_focus, wrapping_label)
 
-STAGES_PER_ROW = 3  # five stage buttons in one row would not fit the narrowest column
+STAGES_PER_ROW = 3  # when five stages in one row do not fit the column
 
 
 class ChoiceSpinBox(QSpinBox):
@@ -53,13 +55,14 @@ class MouseTabs(QTabWidget):
         self._lines: list[str] = []
         self._values: dict[str, QLabel] = {}  # read-only mode: setting -> value label
         self.stage_group = QButtonGroup(self)
-        self.add_button = self.remove_button = self.dpi_box = self.lod_box = None
+        self.lod_group = QButtonGroup(self)  # lift-off levels, button id = level
+        self.add_button = self.remove_button = self.dpi_box = self.stage_row = None
         self.sliders: list[tuple[QSlider, QSlider, QSlider]] = []
         self._slider_values: list[tuple[QLabel, QLabel, QLabel]] = []
         self.tabBar().setCursor(Qt.CursorShape.PointingHandCursor)
-        self.addTab(self._page(self._dpi_form()), tr("DPI"))
+        self.addTab(self._page(self._dpi_form()), theme_icon("speedometer"), tr("DPI"))
         if state.analog:
-            self.addTab(self._page(self._analog_box()), tr("Analog buttons"))
+            self.addTab(self._page(self._analog_box()), theme_icon("input-mouse"), tr("Analog buttons"))
         self._refresh()
         mice.changed.connect(self.show_state)
         mice.problem.connect(self._problem)
@@ -70,13 +73,15 @@ class MouseTabs(QTabWidget):
     def _page(self, content) -> QWidget:
         page = QWidget()
         box = QVBoxLayout(page)
-        problem = wrapping_label()  # the latest problem lines for this mouse, at the top of every tab
-        problem.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        box.setContentsMargins(0, GAP, 0, 0)
+        box.setSpacing(GAP)
+        problem = tone(value_label(), "error")  # the latest problem lines for this mouse, at the top of every tab
         problem.hide()
         self._problem_labels.append(problem)
         box.addWidget(problem)
         if not self.writable:
-            box.addWidget(wrapping_label(tr("Changing settings needs Experimental drivers for this mouse.")))
+            box.addWidget(tone(wrapping_label(tr("Changing settings needs Experimental drivers for this mouse.")),
+                               "warn"))
         box.addLayout(content)
         box.addStretch()
         return page
@@ -90,21 +95,16 @@ class MouseTabs(QTabWidget):
         if not self.writable:
             self._value_row(form, "dpi", tr("DPI"))
         else:
-            form.addRow(QLabel(tr("DPI stages")))
-            grid = QGridLayout()
-            for i in range(MAX_STAGES):  # all created up front, extra ones hidden: the Tab order stays put
-                b = control(QPushButton(), "")
-                b.setCheckable(True)
-                b.setAutoDefault(True)  # Enter presses it too, like Space
-                # Styles give text buttons a ~80 px floor; a five-digit value needs less, so three fit a narrow column.
-                margin = b.style().pixelMetric(b.style().PixelMetric.PM_ButtonMargin)
-                b.setMinimumWidth(b.fontMetrics().horizontalAdvance("00000") + 2 * margin)
-                self.stage_group.addButton(b, i)
-                grid.addWidget(b, i // STAGES_PER_ROW, i % STAGES_PER_ROW)
-            grid.setColumnStretch(STAGES_PER_ROW, 1)  # buttons keep their own width in a wide column
+            form.addRow(section_label(tr("DPI stages")))
+            # All created up front, extra ones hidden: the Tab order stays put. The list owns them until the row does.
+            chips = [option_button("", "", widest="00000 DPI") for _ in range(MAX_STAGES)]
+            for i, chip in enumerate(chips):
+                self.stage_group.addButton(chip, i)
+            self.stage_row = OptionRow(chips, STAGES_PER_ROW)
             self.stage_group.idClicked.connect(self._pick_stage)
-            form.addRow(grid)
+            form.addRow(self.stage_row)
             buttons = QHBoxLayout()
+            buttons.setSpacing(8)  # a nested layout in a form with two spacings would get none
             self.add_button = control(QPushButton(tr("Add stage")), tr("Add stage"))
             self.remove_button = control(QPushButton(tr("Remove stage")), tr("Remove stage"))
             for b, slot in ((self.add_button, self._add_stage), (self.remove_button, self._remove_stage)):
@@ -115,6 +115,7 @@ class MouseTabs(QTabWidget):
             form.addRow(buttons)
             if s.dpi_choices:
                 self.dpi_box = wheel_needs_focus(control(ChoiceSpinBox(s.dpi_choices), tr("Stage DPI")))
+                self.dpi_box.setMaximumWidth(200)  # five digits; a wider field reads like a text field
                 self.dpi_box.valueChanged.connect(self._dpi_changed)
                 # Leaving the field commits like Enter but Qt keeps the "modified" flag; the typing guard in
                 # _show_stages must protect only text not sent yet.
@@ -125,11 +126,12 @@ class MouseTabs(QTabWidget):
         # shortcut: MouseState has no lift-off capability flag; upgrade when the device reports its levels.
         if s.lod in LOD_CHOICES:
             if self.writable:
-                self.lod_box = wheel_needs_focus(control(QComboBox(), tr("Lift-off distance")))
-                for lod in LOD_CHOICES:
-                    self.lod_box.addItem(lod_name(lod), lod)
-                self.lod_box.activated.connect(self._lod_picked)
-                add_row(form, tr("Lift-off distance"), self.lod_box)
+                levels = [option_button(lod_name(lod), f"{tr('Lift-off distance')} {lod_name(lod)}")
+                          for lod in LOD_CHOICES]
+                for lod, b in zip(LOD_CHOICES, levels):
+                    self.lod_group.addButton(b, lod)
+                self.lod_group.idClicked.connect(self._lod_picked)
+                add_row(form, tr("Lift-off distance"), OptionRow(levels, len(levels)))
             else:
                 self._value_row(form, "lod", tr("Lift-off distance"))
         self._value_row(form, "verification", tr("Settings verification"))  # the card has the battery one
@@ -200,8 +202,8 @@ class MouseTabs(QTabWidget):
         if not self.writable:
             return
         self._show_stages()
-        if self.lod_box is not None:
-            self.lod_box.setCurrentIndex(max(0, self.lod_box.findData(s.lod)))
+        for b in self.lod_group.buttons():
+            b.setChecked(self.lod_group.id(b) == s.lod)  # the group never empties: s.lod is always offered here
         # What was asked for, like the stages: an older confirmation must not undo a newer pending field, or the
         # next drag on the same button would send that old value back.
         p = self.mice.requested(self.uid)
@@ -220,9 +222,10 @@ class MouseTabs(QTabWidget):
         for i, b in enumerate(self.stage_group.buttons()):
             b.setVisible(i < len(stages))
             if i < len(stages):
-                b.setText(str(stages[i]))
-                b.setAccessibleName(f"{stages[i]} DPI")
+                b.setText(f"{stages[i]} DPI")
+                b.setAccessibleName(b.text())
                 b.setChecked(i == active)
+        self.stage_row.relayout()  # hidden stages leave no gap
         self.add_button.setEnabled(len(stages) < MAX_STAGES and self._next_choice(stages) is not None)
         self.remove_button.setEnabled(len(stages) > 1)
         # Never over text the user is typing: a late confirmation would mix its digits into the typed ones.
@@ -287,10 +290,10 @@ class MouseTabs(QTabWidget):
         if stages[active] != value:
             self._edit_stages(self.mice.set_stages, stages[:active] + (value,) + stages[active + 1:], active)
 
-    def _lod_picked(self, index: int) -> None:
+    def _lod_picked(self, lod: int) -> None:
         p = self.mice.requested(self.uid)
-        if self.lod_box.itemData(index) != (p.lod if p else self.state.lod):  # `activated` fires on a re-pick too
-            self._edit(self.mice.set_lod, self.lod_box.itemData(index))
+        if lod != (p.lod if p else self.state.lod):  # clicking the shown level again changes nothing
+            self._edit(self.mice.set_lod, lod)
 
     def _analog_changed(self, button: int) -> None:
         value = Analog(*(s.value() for s in self.sliders[button]))

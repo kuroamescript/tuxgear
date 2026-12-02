@@ -1,12 +1,14 @@
-"""Main window: sidebar and an overview with a column per device. Driven by the scan, mouse and headset services."""
+"""Main window: sidebar, page header and an overview with a column per device. Driven by the scan, mouse and
+headset services."""
 from dataclasses import replace
 
 from PyQt6.QtCore import QEvent, QSize, Qt
-from PyQt6.QtGui import QIcon
-from PyQt6.QtWidgets import (QAbstractSlider, QApplication, QComboBox, QFormLayout, QGridLayout, QGroupBox,
-                             QHBoxLayout, QLabel, QListWidget, QMainWindow, QProgressBar, QPushButton, QScrollArea,
+from PyQt6.QtGui import QFont, QIcon
+from PyQt6.QtWidgets import (QAbstractSlider, QApplication, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel,
+                             QListWidget, QListWidgetItem, QMainWindow, QPushButton, QScrollArea, QSizePolicy,
                              QStackedWidget, QVBoxLayout, QWidget)
 
+from tuxgear import __version__, theme
 from tuxgear.controls.hidpp_mouse import LOD_CHOICES
 from tuxgear.headset_service import HeadsetState
 from tuxgear.headset_tabs import build_headset_tabs
@@ -19,16 +21,19 @@ from tuxgear.service import ScanService
 from tuxgear.sound_page import SoundPage
 from tuxgear.sound_tab import outputs
 from tuxgear.tray import status_label, tier_label, battery_text
-from tuxgear.widgets import add_row, control, wheel_needs_focus, wrapping_label
+from tuxgear.widgets import control, new_form, theme_icon, tone, wheel_needs_focus, wrapping_label
 
 LOADING, EMPTY, ERROR, OVERVIEW = range(4)
 AUDIO_ROW = 1  # the sidebar entry of the Audio page, right after Overview
-PANEL_MIN_WIDTH = 260
+PANEL_MIN_WIDTH = 340  # the A50 X column with its equalizer in two rows
+COLUMN_WIDTH = PANEL_MIN_WIDTH + 24  # room for a vertical scroll bar (Breeze's is 21 px)
+# One column always fits: the sidebar, the main area's padding and the narrowest column.
+MIN_WIDTH, MIN_HEIGHT = theme.SIDEBAR_WIDTH + 2 * theme.PAD + COLUMN_WIDTH, 420
 SCROLL_KEYS = {Qt.Key.Key_PageUp: QAbstractSlider.SliderAction.SliderPageStepSub,
                Qt.Key.Key_PageDown: QAbstractSlider.SliderAction.SliderPageStepAdd,
                Qt.Key.Key_Home: QAbstractSlider.SliderAction.SliderToMinimum,
                Qt.Key.Key_End: QAbstractSlider.SliderAction.SliderToMaximum}
-COLUMN_WIDTH = 280  # panel minimum plus grid spacing
+STATUS_COLOURS = {"ok": theme.OK, "no_response": theme.WARN, "no_permission": theme.ERROR, "disabled": theme.DISABLED}
 
 
 def status_hint(r: Reading) -> str:
@@ -59,62 +64,80 @@ def mouse_controls(mouse: MouseState) -> tuple[bool, bool, bool]:
     return mouse.writable, mouse.answering, mouse.lod in LOD_CHOICES  # a level not offered has no lift-off row
 
 
-def kind_icon(reading: Reading, mouse: MouseState | None) -> QIcon:
-    name = "input-mouse" if mouse is not None else "audio-headset" if reading.source in HEADSET_SOURCES else ""
-    return QIcon.fromTheme(name) if name else QIcon()
+def device_kind(reading: Reading, mouse: MouseState | None) -> str:
+    return "mouse" if mouse is not None else "headset" if reading.source in HEADSET_SOURCES else ""
 
 
-class DeviceCard(QGroupBox):
-    """Name, icon and status, battery bar (when it reports one), then details as a form; a mouse adds its profile."""
+class DeviceCard(QFrame):
+    """Drawing of the device kind, name, status, battery glyph and details; a mouse adds its profile."""
 
     def __init__(self, reading: Reading, mouse: MouseState | None = None, mice=None) -> None:
-        super().__init__(reading.name)
+        super().__init__()
+        self.setObjectName("card")
         self.reading, self.mice = reading, mice
         self.uid = mouse.ref.unit_id if mouse is not None else None
         self.setToolTip(reading.name)
-        self.setAccessibleName(reading.name)  # the visible title may be elided
-        form = QFormLayout(self)
-        # Breeze keeps fields at their size hint by default, which cuts wrapped values ("keine Antwort", hints).
-        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
-        header = QHBoxLayout()
-        icon = kind_icon(reading, mouse)
-        self.icon = None
-        if not icon.isNull():  # no icon rather than a generic one when the theme lacks it
-            self.icon = QLabel()
-            size = self.style().pixelMetric(self.style().PixelMetric.PM_SmallIconSize)
-            self.icon.setPixmap(icon.pixmap(size, size))
-            header.addWidget(self.icon)
+        self.setAccessibleName(reading.name)  # the visible name may be elided
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(20, 20, 20, 20)
+        outer.setSpacing(12)
+        top = QHBoxLayout()
+        top.setSpacing(20)
+        self.icon = theme.illustration(device_kind(reading, mouse))  # unknown kind: no picture rather than a wrong one
+        if self.icon is not None:
+            top.addWidget(self.icon, 0, Qt.AlignmentFlag.AlignTop)
+        info = QVBoxLayout()
+        info.setSpacing(6)
+        self.name = QLabel(reading.name)
+        self.name.setObjectName("deviceName")
+        self.name.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)  # elides, never widens
+        info.addWidget(self.name)
+        status = QHBoxLayout()
+        status.setSpacing(8)
+        status.addWidget(theme.StatusDot(STATUS_COLOURS.get(reading.status, theme.MUTED)))
         self.status = wrapping_label(tr("Connected") if reading.status == "ok" else status_label(reading.status))
-        header.addWidget(self.status, 1)
-        form.addRow(header)
+        status.addWidget(self.status, 1)
+        info.addLayout(status)
+        details = new_form()
+        details.setVerticalSpacing(2)
         for label_text, value_text in detail_rows(reading):
             if label_text == tr("Status"):
-                continue  # shown beside the icon
+                continue  # shown beside the dot
             if not label_text:
-                # Spans the card: in the narrow value column the form reserves far too much height for it.
-                form.addRow(wrapping_label(value_text))
-                continue
-            label = QLabel(label_text)
-            if label_text == tr("Battery"):
-                bar, field = self._battery_field()
-                label.setBuddy(bar)
-                form.addRow(label, field)
+                info.addWidget(tone(wrapping_label(value_text), "muted"))  # the next step, under the status
+            elif label_text == tr("Battery"):
+                info.addLayout(self._battery_row())
             else:
-                value = wrapping_label(value_text)
+                label, value = tone(QLabel(label_text), "small"), tone(wrapping_label(value_text), "small")
                 value.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
                 label.setBuddy(value)  # labelled-by relation; an accessible name would hide the value
-                form.addRow(label, value)
+                details.addRow(label, value)
+        info.addSpacing(4)
+        info.addLayout(details)
+        info.addStretch()
+        top.addLayout(info, 1)
+        outer.addLayout(top)
         self.profile_box = None
         if mouse is not None and not mouse.answering:
-            form.addRow(wrapping_label(tr("The mouse does not answer. Switch it on or move it.")))
+            outer.addWidget(tone(wrapping_label(tr("The mouse does not answer. Switch it on or move it.")), "warn"))
         if mouse is not None:
             self.profile_box = wheel_needs_focus(control(QComboBox(), tr("Profile")))
             self.profile_box.setEnabled(mouse.answering)
             self.profile_box.activated.connect(self._activate)
-            add_row(form, tr("Profile"), self.profile_box)
+            row = QHBoxLayout()
+            label = QLabel(tr("Profile"))
+            label.setBuddy(self.profile_box)
+            row.addWidget(label)
+            row.addWidget(self.profile_box, 2)
+            row.addStretch(1)  # a combo as wide as the card reads like a text field
+            outer.addLayout(row)
             self._fill_profiles()
             mice.changed.connect(self._changed)
             mice.problem.connect(self._changed)  # a refused switch: back to the profile the store holds
+        outer.addStretch()  # a card stretched to its neighbour's height keeps its content at the top
+
+    def title(self) -> str:
+        return self.name.text()
 
     def _fill_profiles(self) -> None:
         # "Mouse profile" first: it is always there and is the way back to the mouse's own settings
@@ -138,29 +161,25 @@ class DeviceCard(QGroupBox):
         if name != (active.name if active else None):  # `activated` fires on a re-pick too
             self.mice.activate(self.uid, name)
 
-    def _battery_field(self) -> tuple[QProgressBar, QHBoxLayout]:
+    def _battery_row(self) -> QHBoxLayout:
         battery = self.reading.battery
-        bar = QProgressBar()
-        bar.setRange(0, 100)
-        bar.setValue(battery.percent)
-        bar.setFormat(battery_text(replace(battery, charging=False)))  # "charging" is its own word beside the bar
-        bar.setAccessibleName(tr("Battery"))
-        bar.setAccessibleDescription(bar.text())  # the shown text, so an approximate value keeps its "~"
-        field = QHBoxLayout()
-        field.addWidget(bar, 1)
+        glyph = theme.BatteryGlyph(bool(battery.charging))
+        glyph.setValue(battery.percent)
+        glyph.setFormat(battery_text(replace(battery, charging=False)))  # "charging" is its own word beside it
+        glyph.setAccessibleName(tr("Battery"))
+        glyph.setAccessibleDescription(glyph.text())  # the shown text, so an approximate value keeps its "~"
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        row.addWidget(glyph)
         if battery.charging:
-            field.addWidget(QLabel(tr("charging")))
-        return bar, field
-
-    def minimumSizeHint(self) -> QSize:
-        # QGroupBox adds the full title width; the title elides instead, so a long name never widens the window.
-        return QSize(PANEL_MIN_WIDTH, super().minimumSizeHint().height())
+            row.addWidget(tone(QLabel(tr("charging")), "muted"))
+        row.addStretch()
+        return row
 
     def resizeEvent(self, event) -> None:
-        super().resizeEvent(event)
-        margin = 2 * self.style().pixelMetric(self.style().PixelMetric.PM_LayoutLeftMargin)
-        self.setTitle(self.fontMetrics().elidedText(self.reading.name, Qt.TextElideMode.ElideRight,
-                                                    self.width() - margin))
+        super().resizeEvent(event)  # the layout has placed the name already
+        self.name.setText(self.name.fontMetrics().elidedText(self.reading.name, Qt.TextElideMode.ElideRight,
+                                                             self.name.width()))
 
 
 class DeviceColumn(QWidget):
@@ -179,6 +198,7 @@ class DeviceColumn(QWidget):
         self.controls = mouse_controls(mouse) if mouse is not None else None
         self._box = QVBoxLayout(self)
         self._box.setContentsMargins(0, 0, 0, 0)
+        self._box.setSpacing(theme.GAP)
         self.card = DeviceCard(reading, mouse, mice)
         self._box.addWidget(self.card)
         self.tabs = None
@@ -188,8 +208,13 @@ class DeviceColumn(QWidget):
         elif headset is not None or sound_state is not None:
             self.tabs = build_headset_tabs(headset, headsets, sound_state, sound)
         if self.tabs is not None:
-            self._box.addWidget(self.tabs)
-        self._box.addStretch()  # a short column (card only) stays at the top next to a tall one
+            panel = QFrame()  # the tabs sit inside a panel, their bar on top of it
+            panel.setObjectName("panel")
+            box = QVBoxLayout(panel)
+            box.setContentsMargins(16, 12, 16, 16)
+            box.addWidget(self.tabs)
+            self._box.addWidget(panel)
+        self._box.addStretch(1)  # a short column (card only) stays at the top; the card keeps its height
 
     def set_reading(self, reading: Reading, mouse: MouseState | None, headset: HeadsetState | None = None) -> None:
         """New values from a rescan: swap only the card, so the tabs keep their state and focus."""
@@ -207,8 +232,32 @@ class DeviceColumn(QWidget):
             card.profile_box.setFocus()
 
 
+def state_page(label: QLabel) -> QWidget:
+    """Loading, empty or error: the line in a panel at the top of the overview, where the cards would be."""
+    label.setProperty("box", True)
+    page = QWidget()
+    box = QVBoxLayout(page)
+    box.setContentsMargins(0, 0, 0, 0)  # same left edge as the cards
+    box.addWidget(label)
+    box.addStretch()
+    return page
+
+
+def scroll_area(content: QWidget) -> QScrollArea:
+    """Scrolls vertically only. No Tab stop: neither Breeze nor Fusion draws focus on a scroll area, so it would be
+    an invisible one."""
+    area = QScrollArea()
+    content.setObjectName("scrollContent")
+    area.setWidget(content)
+    area.setWidgetResizable(True)
+    area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    area.setFrameShape(QScrollArea.Shape.NoFrame)  # content lines up with the page header
+    area.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+    return area
+
+
 class MainWindow(QMainWindow):
-    # No stylesheet or palette changes anywhere: the window follows the system (KDE) theme and font.
+    # The look comes from theme.apply() on the application, so Qt's dialogs follow it too.
     def __init__(self, service: ScanService, mice, headsets, sound=None) -> None:
         super().__init__()
         self.service, self.mice, self.headsets, self.sound = service, mice, headsets, sound
@@ -220,41 +269,32 @@ class MainWindow(QMainWindow):
         self._headset_states: list[HeadsetState] = []
         self._mouse_notes: dict[str, str] = {}  # "discover" or "store" -> message
         self.setWindowTitle(tr("TuxGear"))
-        self.setMinimumSize(520, 360)
+        self.setMinimumSize(MIN_WIDTH, MIN_HEIGHT)
 
         # A column per device: every battery is visible at a glance, and a mouse's settings sit right under it.
         self._grid = QGridLayout()
+        self._grid.setSpacing(theme.GAP)
         content = QWidget()
         box = QVBoxLayout(content)
         box.setContentsMargins(0, 0, 0, 0)
         box.addLayout(self._grid)
         box.addStretch()
-        self.overview = QScrollArea()
-        self.overview.setWidget(content)
-        self.overview.setWidgetResizable(True)
-        self.overview.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.overview.setFrameShape(QScrollArea.Shape.NoFrame)  # cards line up with the window margins
-        # Neither Breeze nor Fusion draws focus on a scroll area: as a Tab stop it would be an invisible one.
-        self.overview.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.overview = scroll_area(content)
         self.overview.setAccessibleName(tr("Devices"))  # names the region for screen readers; it has no visible label
 
-        self._loading = wrapping_label(tr("Reading devices …"))
+        self._loading = tone(wrapping_label(tr("Reading devices …")), "muted")
         self._empty = wrapping_label(tr("No Logitech device found. Connect a device or run \"tuxgear probe\"."))
-        self._error = wrapping_label()
-        self._scan_error = wrapping_label()  # a failed refresh while columns are shown; they stay below it
-        self.mouse_error = wrapping_label()  # mouse discovery or profile file problems
+        self._error = tone(wrapping_label(), "error")
+        self._scan_error = tone(wrapping_label(), "error")  # a failed refresh while columns are shown; they stay below
+        self.mouse_error = tone(wrapping_label(), "error")  # mouse discovery or profile file problems
         for label in (self._error, self._scan_error, self.mouse_error):
             label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)  # copy into a bug report
-        self._scan_error.hide()
-        self.mouse_error.hide()
+        for label in (self._scan_error, self.mouse_error):
+            label.setProperty("box", True)
+            label.hide()
         self.pages = QStackedWidget()
         for label in (self._loading, self._empty, self._error):
-            page = QWidget()
-            box = QVBoxLayout(page)
-            box.setContentsMargins(0, 0, 0, 0)  # same left edge as the cards
-            box.addWidget(label)
-            box.addStretch()
-            self.pages.addWidget(page)
+            self.pages.addWidget(state_page(label))
         self.pages.addWidget(self.overview)
 
         self.refresh_button = QPushButton(QIcon.fromTheme("view-refresh"), tr("Refresh"))
@@ -269,6 +309,7 @@ class MainWindow(QMainWindow):
         overview_section = QWidget()
         outer = QVBoxLayout(overview_section)
         outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(theme.GAP)
         outer.addWidget(self._scan_error)
         outer.addWidget(self.mouse_error)
         outer.addWidget(self.pages, 1)
@@ -278,37 +319,83 @@ class MainWindow(QMainWindow):
         self.profiles_page.profiles_changed.connect(self._profiles_changed)
         self.settings_page = SettingsPage(service, mice, mice.store)
         self.sound_page = SoundPage(sound) if sound is not None else None
-        audio_section = None
-        if self.sound_page is not None:  # scrolls: at the smallest window size its groups do not fit
-            audio_section = QScrollArea()
-            audio_section.setWidget(self.sound_page)
-            audio_section.setWidgetResizable(True)
-            audio_section.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-            audio_section.setFrameShape(QScrollArea.Shape.NoFrame)
-            audio_section.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # as the overview: no invisible Tab stop
+        # scrolls: at the smallest window size its groups do not fit
+        audio_section = scroll_area(self.sound_page) if self.sound_page is not None else None
         self.sections = QStackedWidget()
         self.nav = QListWidget()
+        self.nav.setObjectName("nav")
+        self.nav.ensurePolished()  # setCurrentRow lays the entries out now: with the stylesheet's padding, not without
         self.nav.setAccessibleName(tr("Pages"))
         self.nav.viewport().setCursor(Qt.CursorShape.PointingHandCursor)
-        for text, page in ((tr("Overview"), overview_section), (tr("Audio"), audio_section),
-                           (tr("Profiles"), self.profiles_page), (tr("Settings"), self.settings_page)):
+        self.nav.setIconSize(QSize(20, 20))
+        self._headers: list[tuple[str, str]] = []  # page title and the line under it, per section
+        for text, icon, line, page in (
+                (tr("Overview"), "go-home", tr("Battery, status and settings of each connected device."),
+                 overview_section),
+                (tr("Audio"), "audio-volume-high",
+                 tr("Surround profiles of the A50 X and programs that keep their output."), audio_section),
+                (tr("Profiles"), "bookmarks", tr("Saved DPI stages, lift-off and button settings for each mouse."),
+                 self.profiles_page),
+                (tr("Settings"), "configure", tr("Driver options and when profiles are applied."),
+                 self.settings_page)):
             if page is not None:
-                self.nav.addItem(text)
+                self.nav.addItem(QListWidgetItem(theme_icon(icon), text))
                 self.sections.addWidget(page)
-        self.nav.setFixedWidth(self.nav.sizeHintForColumn(0) + 2 * self.nav.frameWidth() + 24)  # 24: item padding
+                self._headers.append((text, line))
         if self.sound_page is not None:
             self.nav.setRowHidden(AUDIO_ROW, True)  # until the sound service finds the A50 X Game sink
-        self.nav.currentRowChanged.connect(self.sections.setCurrentIndex)
+        self.page_title = QLabel()
+        self.page_title.setObjectName("pageTitle")
+        self.page_line = wrapping_label()
+        self.page_line.setObjectName("pageLine")
+        self.nav.currentRowChanged.connect(self._page_changed)
         self.nav.setCurrentRow(0)
 
+        sidebar = QFrame()
+        sidebar.setObjectName("sidebar")
+        sidebar.setFixedWidth(theme.SIDEBAR_WIDTH)
+        side = QVBoxLayout(sidebar)
+        side.setContentsMargins(16, theme.PAD, 16, 16)
+        side.setSpacing(2)
+        wordmark = QLabel(tr("TuxGear"))  # the product name in the UI font: there is no logo
+        wordmark.setObjectName("wordmark")
+        tagline = wrapping_label(tr("Logitech devices on Linux"))
+        tagline.setObjectName("tagline")
+        version = QLabel(tr("Version {version}").format(version=__version__))
+        version.setObjectName("version")
+        side.addWidget(wordmark)
+        side.addWidget(tagline)
+        side.addSpacing(theme.PAD)
+        side.addWidget(self.nav, 1)
+        side.addWidget(version)
+
+        main = QWidget()
+        column = QVBoxLayout(main)
+        column.setContentsMargins(theme.PAD, theme.PAD, theme.PAD, theme.PAD)
+        column.setSpacing(4)
+        column.addWidget(self.page_title)
+        column.addWidget(self.page_line)
+        column.addSpacing(theme.GAP + 4)
+        column.addWidget(self.sections, 1)
         central = QWidget()
         row = QHBoxLayout(central)
-        row.addWidget(self.nav)
-        row.addWidget(self.sections, 1)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+        row.addWidget(sidebar)
+        row.addWidget(main, 1)
         self.sections.installEventFilter(self)
         self.setCentralWidget(central)
         self.connect_service()
         self._tab_order()
+
+    def _page_changed(self, row: int) -> None:
+        self.sections.setCurrentIndex(row)
+        self.page_title.setText(self._headers[row][0])
+        self.page_line.setText(self._headers[row][1])
+        for i in range(self.nav.count()):  # the current entry is marked by weight as well as by its fill
+            font = self.nav.item(i).font()
+            font.setWeight(QFont.Weight.DemiBold if i == row else QFont.Weight.Normal)
+            self.nav.item(i).setFont(font)
 
     def connect_service(self) -> None:
         self.service.scanned.connect(self.show_readings)
@@ -448,18 +535,29 @@ class MainWindow(QMainWindow):
             QWidget.setTabOrder(a, b)
 
     def _reflow(self) -> None:
-        # The sections stack, not the viewport: a hidden overview keeps a stale size. Each column has 20 px to
+        # The sections stack, not the viewport: a hidden overview keeps a stale size. Each column has 24 px to
         # spare, enough for a vertical scroll bar. Never more columns than devices, so two devices share the width.
         # A column that needs more (the Audio tab) widens them all.
         available = self.sections.width() - 2 * self.overview.frameWidth()
         widest = max((c.minimumSizeHint().width() for c in self._columns), default=0)
-        columns = max(1, min(len(self._columns), available // max(COLUMN_WIDTH, widest + 20)))
+        columns = max(1, min(len(self._columns), available // max(COLUMN_WIDTH, widest + 24)))
         for i in range(max(columns, self._grid.columnCount())):
             self._grid.setColumnStretch(i, 1 if i < columns else 0)  # equal widths across rows
         for column in self._columns:
             self._grid.removeWidget(column)
         for i, column in enumerate(self._columns):
             self._grid.addWidget(column, i // columns, i % columns)
+        # Cards side by side get one height, so the tab panels under them start on one line. The width each
+        # column will get, less a scroll bar: a slightly low guess only makes the cards a little taller.
+        width = (available - theme.GAP * (columns - 1)) // columns - 12
+        for start in range(0, len(self._columns), columns):
+            cards = [c.card for c in self._columns[start:start + columns]]
+            for card in cards:
+                card.setMinimumHeight(0)
+            tallest = max(card.heightForWidth(width) if card.hasHeightForWidth() else card.sizeHint().height()
+                          for card in cards)
+            for card in cards:
+                card.setMinimumHeight(tallest)
 
     def eventFilter(self, watched, event) -> bool:
         # The stack's own resize, not the window's: the window's resize event comes before its layout has run.

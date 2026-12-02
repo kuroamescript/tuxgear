@@ -9,7 +9,7 @@ from PyQt6.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QInputDialog, QL
 
 from tuxgear.i18n import tr
 from tuxgear.profiles import Profile, ProfileStoreError, store_problem
-from tuxgear.widgets import control, value_label, wrapping_label
+from tuxgear.widgets import control, tone, value_label, wrapping_label
 
 PROC = Path("/proc")
 RULE_DIRS = (Path("/etc/udev/rules.d"), Path("/usr/lib/udev/rules.d"))
@@ -61,10 +61,10 @@ class ProfilesPage(QWidget):
         self.uid: str | None = None
         self._states = {}  # unit id -> MouseState, in discovery order
         box = page_layout(self)
-        self.store_error = value_label()  # stays: it is why the buttons are off while the file is unreadable
+        self.store_error = tone(value_label(), "error")  # stays: it is why the buttons are off while unreadable
         self.store_error.hide()
         self.status = wrapping_label(tr("Reading devices …"))  # also the empty state and a failed discovery
-        self.message = value_label()  # the last refused action or problem line for this mouse
+        self.message = tone(value_label(), "error")  # the last refused action or problem line for this mouse
         self.message.hide()
         box.addWidget(self.store_error)
         box.addWidget(self.status)
@@ -313,10 +313,10 @@ class SettingsPage(QWidget):
         super().__init__()
         self.store, self.mice = store, mice
         box = page_layout(self)
-        self.store_error = value_label()  # the path is in the text: selectable, to fix or report it
+        self.store_error = tone(value_label(), "error")  # the path is in the text: selectable, to fix or report it
         self.store_error.hide()
-        self.udev_hint = wrapping_label(
-            tr("No permission rule for Logitech receivers is installed. Run install.sh, see README."))
+        self.udev_hint = tone(wrapping_label(
+            tr("No permission rule for Logitech receivers is installed. Run install.sh, see README.")), "warn")
         self.experimental = control(QCheckBox(tr("Experimental drivers")), tr("Experimental drivers"))
         self.experimental.setChecked(scan.experimental)
         self.experimental.toggled.connect(scan.set_experimental)
@@ -324,8 +324,8 @@ class SettingsPage(QWidget):
         self.auto_apply = control(QCheckBox(tr("Apply the profile when the mouse connects")),
                                   tr("Apply the profile when the mouse connects"))
         self.auto_apply.toggled.connect(self._auto_apply)
-        self.solaar_hint = wrapping_label(
-            tr("Solaar is running and resets the mouse to its own values when it connects."))
+        self.solaar_hint = tone(wrapping_label(
+            tr("Solaar is running and resets the mouse to its own values when it connects.")), "warn")
         style = self.auto_apply.style()
         # Lined up with the option's text: it explains why that option may not hold.
         self.solaar_hint.setIndent(style.pixelMetric(QStyle.PixelMetric.PM_IndicatorWidth)

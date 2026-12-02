@@ -10,9 +10,9 @@ try:
     from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt
     from PyQt6.QtGui import QCloseEvent, QKeyEvent
     from PyQt6.QtTest import QTest
-    from PyQt6.QtGui import QIcon, QPixmap, QWheelEvent
-    from PyQt6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QFormLayout, QGroupBox, QLabel,
-                                 QProgressBar, QStyleFactory, QTabWidget, QWidget)
+    from PyQt6.QtGui import QFont, QIcon, QWheelEvent
+    from PyQt6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QFormLayout, QLabel, QProgressBar,
+                                 QStyleFactory, QTabWidget, QWidget)
     from tuxgear import headset_service, headset_tabs, i18n, pages, service, sound_page, window
     from tests.test_headset_tabs import wait_for
     from tests.test_mouse_tabs import FakeMice, make_store, state
@@ -79,7 +79,7 @@ class WindowTest(unittest.TestCase):
     def page_text(self, w):
         return "\n".join(l.text() for l in w.pages.currentWidget().findChildren(QLabel) if l.text())
 
-    def shown(self, w, readings, width=800, height=520):
+    def shown(self, w, readings, width=1100, height=600):
         w.resize(width, height)
         w.show()
         w.show_readings(readings)
@@ -146,16 +146,20 @@ class WindowTest(unittest.TestCase):
 
     def test_columns_reflow_when_narrow(self):
         w = self.make()
-        self.shown(w, [reading(f"Device {i}", i, pid=i) for i in range(6)], width=520)
-        for width, columns in ((520, 1), (800, 2), (1200, 3), (520, 1)):
+        narrowest = window.MIN_WIDTH
+        self.shown(w, [reading(f"Device {i}", i, pid=i) for i in range(6)], width=narrowest)
+        for width, columns in ((narrowest, 1), (1100, 2), (1500, 3), (narrowest, 1)):
             w.resize(width, 520)
             self.app.processEvents()
             self.assertEqual(self.per_row(w), columns, width)
             self.assertEqual(len(w.columns()), 6)
-        self.assertEqual(w.minimumSize().width(), 520)
-        self.assertEqual(w.minimumSize().height(), 360)
+        self.assertEqual(w.minimumSize().width(), window.MIN_WIDTH)
+        self.assertEqual(w.minimumSize().height(), window.MIN_HEIGHT)
+        # the sidebar, the padding and one column of the narrowest width fit the smallest window
+        self.assertGreaterEqual(window.MIN_WIDTH, window.theme.SIDEBAR_WIDTH + 2 * window.theme.PAD
+                                + window.PANEL_MIN_WIDTH)
         # two devices fill the row instead of leaving empty columns beside them
-        w.resize(1100, 520)
+        w.resize(1200, 520)
         w.show_readings([reading("A", 1, pid=1), reading("B", 2, pid=2)])
         self.app.processEvents()
         self.assertEqual(self.per_row(w), 2)
@@ -194,12 +198,12 @@ class WindowTest(unittest.TestCase):
 
     def test_long_name_does_not_widen_window(self):
         w = self.make()
-        w.resize(520, 360)
+        w.resize(window.MIN_WIDTH, window.MIN_HEIGHT)
         w.show()
         self.app.processEvents()
         size = w.size()
         long_name = "Logitech " + "Very Long Wireless Device Name " * 10 + "X" * 120
-        (panel,) = self.shown(w, [reading(long_name, 60)], width=520, height=360)
+        (panel,) = self.shown(w, [reading(long_name, 60)], width=window.MIN_WIDTH, height=window.MIN_HEIGHT)
         self.assertEqual(w.size(), size)
         self.assertLessEqual(panel.width(), w.overview.viewport().width())
         self.assertEqual(w.overview.horizontalScrollBar().maximum(), 0)
@@ -209,11 +213,12 @@ class WindowTest(unittest.TestCase):
 
     def test_fifty_panels_scroll(self):
         w = self.make()
-        w.resize(520, 360)
+        w.resize(window.MIN_WIDTH, window.MIN_HEIGHT)
         w.show()
         self.app.processEvents()
         height = w.height()
-        panels = self.shown(w, [reading(f"Device {i}", i, pid=i) for i in range(50)], width=520, height=360)
+        panels = self.shown(w, [reading(f"Device {i}", i, pid=i) for i in range(50)], width=window.MIN_WIDTH,
+                            height=window.MIN_HEIGHT)
         self.assertEqual(len(panels), 50)
         self.assertGreater(w.overview.verticalScrollBar().maximum(), 0)
         self.assertEqual(w.overview.horizontalScrollBar().maximum(), 0)
@@ -288,7 +293,8 @@ class WindowTest(unittest.TestCase):
         os.environ["LC_ALL"] = "de_DE.UTF-8"
         w = self.make()
         panels = self.shown(w, [reading("A50 X", None, status="no_response", pid=1),
-                                reading("MX Master 3S", 94, charging=True, pid=2)], width=520, height=360)
+                                reading("MX Master 3S", 94, charging=True, pid=2)], width=window.MIN_WIDTH,
+                            height=window.MIN_HEIGHT)
         self.assertEqual(self.per_row(w), 1)
         hint = next(l for l in panels[0].findChildren(QLabel) if l.text().startswith("Das Gerät"))
         values = [hint] + [p.card.status for p in panels]
@@ -310,9 +316,9 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(w.refresh_button.cursor().shape(), Qt.CursorShape.PointingHandCursor)
         self.assertEqual(w.refresh_button.accessibleName(), "Refresh")
         rows = self.rows(panel)
-        self.assertEqual(sorted(rows), ["Battery", "Source", "USB ID", "Verification"])
-        bar = rows["Battery"]
-        self.assertIsInstance(bar, QProgressBar)
+        self.assertEqual(sorted(rows), ["Source", "USB ID", "Verification"])  # the glyph needs no visible label
+        bar = panel.card.findChild(window.theme.BatteryGlyph)
+        self.assertIsInstance(bar, QProgressBar)  # read as a progress bar, value included
         self.assertEqual(bar.accessibleName(), "Battery")
         self.assertEqual(rows["USB ID"].text(), "046d:c52b")
         for value in rows.values():
@@ -323,8 +329,8 @@ class WindowTest(unittest.TestCase):
     def test_battery_bar_describes_the_shown_text_to_screen_readers(self):
         w = self.make()
         exact, approx = self.shown(w, [reading("A", 94, pid=1), reading("B", 30, approximate=True, pid=2)])
-        self.assertEqual(self.rows(exact)["Battery"].accessibleDescription(), "94 %")
-        bar = self.rows(approx)["Battery"]
+        self.assertEqual(exact.findChild(QProgressBar).accessibleDescription(), "94 %")
+        bar = approx.findChild(QProgressBar)
         self.assertEqual(bar.accessibleName(), "Battery")
         self.assertEqual(bar.accessibleDescription(), "~30 %")
 
@@ -349,7 +355,8 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(w.overview.accessibleName(), "Devices")
 
         w = self.make()
-        self.shown(w, [reading(f"Device {i}", i, pid=i) for i in range(50)], width=520, height=360)
+        self.shown(w, [reading(f"Device {i}", i, pid=i) for i in range(50)], width=window.MIN_WIDTH,
+                   height=window.MIN_HEIGHT)
         bar = w.overview.verticalScrollBar()
         self.assertGreater(bar.maximum(), 0)
         QTest.keyClick(w.refresh_button, Qt.Key.Key_PageDown)
@@ -389,7 +396,7 @@ class WindowTest(unittest.TestCase):
         self.assertFalse(w._scan_error.isVisible())
         w.show_error("x" * 500)  # a long reason wraps instead of widening the window
         self.app.processEvents()
-        self.assertEqual(w.width(), 800)
+        self.assertEqual(w.width(), 1100)
 
         w = self.make()
         w.show()
@@ -411,7 +418,7 @@ class WindowTest(unittest.TestCase):
 
     # --- sidebar, device columns, mouse tabs -------------------------------------------------
 
-    def mouse_window(self, store_profiles=(), active=None, width=900, height=600):
+    def mouse_window(self, store_profiles=(), active=None, width=1100, height=600):
         w, mice = self.with_mouse()
         for p in store_profiles:
             mice.store.put(REF.unit_id, p)
@@ -432,7 +439,7 @@ class WindowTest(unittest.TestCase):
         self.headsets.headsets.disconnect(found.append)
         self.app.processEvents()
 
-    def headset_window(self, width=900, height=600):
+    def headset_window(self, width=1100, height=600):
         w, mice = self.mouse_window(width=width, height=height)
         self.discover_bases([BASE])
         return w, mice
@@ -467,6 +474,62 @@ class WindowTest(unittest.TestCase):
         w = self.make()
         self.assertEqual([w.nav.item(i).text() for i in range(w.nav.count())],
                          ["Übersicht", "Profile", "Einstellungen"])
+
+    def test_sidebar_shows_the_product_name_and_the_real_version(self):
+        from tuxgear import __version__
+        w = self.make()
+        texts = {l.objectName(): l.text() for l in w.findChildren(QLabel) if l.objectName()}
+        self.assertEqual(texts["wordmark"], "TuxGear")
+        self.assertEqual(texts["tagline"], "Logitech devices on Linux")
+        self.assertEqual(texts["version"], f"Version {__version__}")
+        os.environ["LC_ALL"] = "de_DE.UTF-8"
+        texts = {l.objectName(): l.text() for l in self.make().findChildren(QLabel) if l.objectName()}
+        self.assertEqual(texts["tagline"], "Logitech-Geräte unter Linux")
+
+    def test_page_header_and_nav_mark_follow_the_page(self):
+        w = self.make()
+        w.show()
+        self.assertEqual((w.page_title.text(), w.page_line.text()),
+                         ("Overview", "Battery, status and settings of each connected device."))
+        self.go(w, "Settings")
+        self.assertEqual((w.page_title.text(), w.page_line.text()),
+                         ("Settings", "Driver options and when profiles are applied."))
+        # the current entry is marked by weight as well as by its fill: not by colour alone
+        weights = [w.nav.item(i).font().weight() for i in range(w.nav.count())]
+        self.assertEqual(weights, [QFont.Weight.Normal, QFont.Weight.Normal, QFont.Weight.DemiBold])
+        os.environ["LC_ALL"] = "de_DE.UTF-8"
+        w = self.make()
+        self.assertEqual((w.page_title.text(), w.page_line.text()),
+                         ("Übersicht", "Akku, Status und Einstellungen jedes verbundenen Geräts."))
+
+    def test_with_the_theme_two_devices_fit_side_by_side_at_1280x720(self):
+        from tuxgear import theme
+        app = self.app
+        before = (app.style().name(), app.font(), app.palette(), app.styleSheet())
+        self.addCleanup(lambda: (app.setStyleSheet(before[3]), app.setPalette(before[2]), app.setFont(before[1]),
+                                 QApplication.setStyle(before[0])))
+        theme.apply(app)
+        for lang in ("en_US.UTF-8", "de_DE.UTF-8"):
+            with self.subTest(lang=lang):
+                os.environ["LC_ALL"] = lang
+                w = self.audio_window(1280, 720)
+                for _ in range(20):  # a rearranged option row reaches the outer layouts one pass per level
+                    self.app.processEvents()
+                headset, mouse = w.columns()
+                self.assertEqual(self.per_row(w), 2)
+                self.assertEqual(w.overview.horizontalScrollBar().maximum(), 0)
+                self.assertEqual(headset.card.height(), mouse.card.height())  # the tab panels start on one line
+                for column in (headset, mouse):
+                    for i in range(column.tabs.count()):
+                        column.tabs.setCurrentIndex(i)
+                        for _ in range(20):
+                            self.app.processEvents()
+                        for child in (column.card, *column.card.findChildren(QWidget),
+                                      *column.tabs.currentWidget().findChildren(QWidget)):
+                            if child.isVisible():
+                                need = child.minimumWidth() or child.minimumSizeHint().width()
+                                self.assertGreaterEqual(child.width(), need,
+                                                        (child, getattr(child, "text", lambda: "")()))
 
     def test_profiles_and_settings_pages_replace_the_placeholder(self):
         w, mice = self.mouse_window(store_profiles=[profile(name="Game")])
@@ -508,7 +571,7 @@ class WindowTest(unittest.TestCase):
     def test_mouse_column_has_card_and_tabs_headset_has_card_only(self):
         w, mice = self.mouse_window()
         headset, mouse = w.columns()
-        self.assertIsInstance(headset.card, QGroupBox)
+        self.assertIsInstance(headset.card, window.DeviceCard)
         self.assertIsNone(headset.tabs)
         self.assertIsNone(headset.card.profile_box)
         self.assertIsInstance(mouse.tabs, QTabWidget)
@@ -525,26 +588,24 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(w.columns(), [headset, mouse])
         self.assertEqual(mouse.tabs.currentIndex(), 1)
         self.assertEqual(mouse.card.findChild(QProgressBar).text(), "97 %")
-        self.assertEqual(mouse.tabs.stage_group.buttons()[0].text(), "800")
+        self.assertEqual(mouse.tabs.stage_group.buttons()[0].text(), "800 DPI")
         mice.mice.emit([])  # mouse gone: its column keeps the card only
         self.assertIsNone(w.columns()[1].tabs)
 
-    def test_card_icon_from_theme_or_none(self):
-        pixmap = QPixmap(16, 16)
-        pixmap.fill(Qt.GlobalColor.black)
-        with mock.patch.object(window.QIcon, "fromTheme", return_value=QIcon(pixmap)) as from_theme:
+    def test_card_drawing_by_device_kind(self):
+        with mock.patch.object(window.QIcon, "fromTheme", return_value=QIcon()) as from_theme:
             w, _ = self.mouse_window()
             headset, mouse = w.columns()
-            page_icons = {"view-refresh", "document-new", "edit-rename", "edit-copy", "edit-delete", "dialog-ok-apply"}
-            self.assertEqual({c.args[0] for c in from_theme.call_args_list} - page_icons,
-                             {"audio-headset", "input-mouse"})
-            self.assertFalse(mouse.card.icon.pixmap().isNull())
-            self.assertFalse(headset.card.icon.pixmap().isNull())
+            # TuxGear's own drawings, from the theme module, not looked up in the desktop's icon theme
+            self.assertNotIn("audio-headset", {c.args[0] for c in from_theme.call_args_list})
+            for column in (headset, mouse):
+                self.assertIsNotNone(column.card.icon)
+                self.assertEqual(column.card.icon.width(), window.theme.ILLUSTRATION_PX)
             (other,) = self.shown(self.make(), [reading("Keyboard", 50, source="kernel")])
-            self.assertIsNone(other.card.icon)  # kind unknown: no icon rather than a wrong one
-        with mock.patch.object(window.QIcon, "fromTheme", return_value=QIcon()):
-            w, _ = self.mouse_window()
-            self.assertEqual([c.card.icon for c in w.columns()], [None, None])  # theme lacks it
+            self.assertIsNone(other.card.icon)  # kind unknown: no picture rather than a wrong one
+        self.assertEqual(window.device_kind(reading(source="astro_a50x"), None), "headset")
+        self.assertEqual(window.device_kind(reading(), state()), "mouse")
+        self.assertEqual(window.device_kind(reading(), None), "")
 
     def test_profile_box_lists_mouse_profile_first(self):
         w, mice = self.mouse_window([profile(name="Game"), profile(name="Work")], active="Work")
@@ -638,8 +699,9 @@ class WindowTest(unittest.TestCase):
                     QApplication.setStyle(style)
                     os.environ["LC_ALL"] = lang
                     five = profile(dpi_stages=(400, 800, 1600, 3200, 25600), active_stage=0)
-                    w, _ = self.mouse_window([five], active="Game", width=520, height=360)
-                    self.assertEqual(w.width(), 520)
+                    w, _ = self.mouse_window([five], active="Game", width=window.MIN_WIDTH,
+                                             height=window.MIN_HEIGHT)
+                    self.assertEqual(w.width(), window.MIN_WIDTH)
                     self.assertEqual(w.overview.horizontalScrollBar().maximum(), 0)
                     mouse = w.columns()[1]
                     self.assertLessEqual(mouse.geometry().right(), w.overview.viewport().width())
@@ -650,8 +712,9 @@ class WindowTest(unittest.TestCase):
                         self.app.processEvents()
                         page = mouse.tabs.currentWidget()
                         for child in page.findChildren(QWidget):
-                            if child.isVisible():
-                                self.assertGreaterEqual(child.width(), child.minimumSizeHint().width(),
+                            if child.isVisible():  # a set minimum width replaces the hint, as in Qt's layouts
+                                need = child.minimumWidth() or child.minimumSizeHint().width()
+                                self.assertGreaterEqual(child.width(), need,
                                                         (child, getattr(child, "text", lambda: "")()))
 
     def test_rebuilt_columns_no_longer_listen_to_the_mouse_service(self):
@@ -689,18 +752,18 @@ class WindowTest(unittest.TestCase):
 
     def test_a_lift_off_level_without_a_choice_hides_the_row_and_back(self):
         w, mice = self.mouse_window()  # lift-off high
-        self.assertIsNotNone(w.columns()[1].tabs.lod_box)
+        self.assertTrue(w.columns()[1].tabs.lod_group.buttons())
         for lod, signal in ((0, "changed"), (1, "changed"), (0, "mice"), (2, "mice")):
             with self.subTest(lod=lod, signal=signal):
                 if signal == "mice":  # discovery after a rescan
                     mice.mice.emit([state(lod=lod)])
                 else:  # read back after a write
                     mice.changed.emit(state(lod=lod))
-                box = w.columns()[1].tabs.lod_box
-                if lod == 0:  # not offered: no box showing "medium" for it
-                    self.assertIsNone(box)
+                group = w.columns()[1].tabs.lod_group
+                if lod == 0:  # not offered: no row showing "medium" for it
+                    self.assertEqual(group.buttons(), [])
                 else:
-                    self.assertEqual(box.currentData(), lod)
+                    self.assertEqual(group.checkedId(), lod)
         mice.changed.emit(state(lod=2, writable=False))
         self.assertEqual(w.columns()[1].tabs._values["lod"].text(), "high")
         mice.changed.emit(state(lod=0, writable=False))  # read-only: no "low" value row either
@@ -831,10 +894,10 @@ class WindowTest(unittest.TestCase):
                 with self.subTest(style=style, lang=lang):
                     QApplication.setStyle(style)
                     os.environ["LC_ALL"] = lang
-                    w, _ = self.headset_window(width=520, height=360)
+                    w, _ = self.headset_window(width=window.MIN_WIDTH, height=window.MIN_HEIGHT)
                     self.headsets.store.set_headset_value(headset_service.HEADSET_KEY, "sidetone", 3)
                     self.discover_bases([BASE])  # one value known (with the hint), one unknown
-                    self.assertEqual(w.width(), 520)
+                    self.assertEqual(w.width(), window.MIN_WIDTH)
                     self.assertEqual(w.overview.horizontalScrollBar().maximum(), 0)
                     headset = w.columns()[0]
                     self.assertLessEqual(headset.geometry().right(), w.overview.viewport().width())
@@ -862,7 +925,7 @@ class WindowTest(unittest.TestCase):
 
     # --- Audio tab ----------------------------------------------------------------------------
 
-    def audio_window(self, width=900, height=600, profiles=1):
+    def audio_window(self, width=1100, height=600, profiles=1):
         """A50 X (base found, sound available with `profiles` surround profiles, Atmos first) and a mouse."""
         store = make_store(self)
         self.wav = add_atmos(self, store, profiles)
@@ -916,9 +979,8 @@ class WindowTest(unittest.TestCase):
         tabs = w.columns()[0].tabs
         tab, chain = tabs.sound_tab, self.tab_stops(w)
         outputs = [b for b in tab.outputs.buttons() if b in chain]  # an exclusive group is one Tab stop or more
-        presets = [b for b in tab.presets.buttons() if b in chain]
-        self.assertTrue(outputs and presets)
-        expected = [w.nav, tabs.tabBar(), *outputs, *presets, tab.preamp, *tab.bands]
+        self.assertTrue(outputs)
+        expected = [w.nav, tabs.tabBar(), *outputs, tab.preset_box, tab.preamp, *tab.bands]
         self.assertEqual(chain[:len(expected)], expected)
 
     def test_audio_column_not_clipped_under_both_styles(self):
@@ -928,7 +990,7 @@ class WindowTest(unittest.TestCase):
             if style not in QStyleFactory.keys():
                 continue
             for lang in ("en_US.UTF-8", "de_DE.UTF-8"):
-                for size in ((520, 360), (900, 600), (1400, 800)):
+                for size in ((window.MIN_WIDTH, window.MIN_HEIGHT), (900, 600), (1400, 800)):
                     with self.subTest(style=style, lang=lang, size=size):
                         QApplication.setStyle(style)
                         os.environ["LC_ALL"] = lang
@@ -953,7 +1015,7 @@ class WindowTest(unittest.TestCase):
                 continue
             for lang in ("en_US.UTF-8", "de_DE.UTF-8"):
                 for profiles in (4, 5):
-                    for size in ((520, 360), (900, 600)):
+                    for size in ((window.MIN_WIDTH, window.MIN_HEIGHT), (1100, 600)):
                         with self.subTest(style=style, lang=lang, profiles=profiles, size=size):
                             QApplication.setStyle(style)
                             os.environ["LC_ALL"] = lang
@@ -962,7 +1024,7 @@ class WindowTest(unittest.TestCase):
                             self.assertEqual(w.overview.horizontalScrollBar().maximum(), 0)
                             for column in w.columns():
                                 self.assertLessEqual(column.geometry().right(), w.overview.viewport().width())
-                            if size == (900, 600):
+                            if size == (1100, 600):
                                 self.assertEqual(self.per_row(w), 2)  # the mouse stays beside the headset
 
     # --- Audio page ---------------------------------------------------------------------------
@@ -1009,7 +1071,7 @@ class WindowTest(unittest.TestCase):
             if style not in QStyleFactory.keys():
                 continue
             for lang in ("en_US.UTF-8", "de_DE.UTF-8"):
-                for size in ((520, 360), (900, 600)):
+                for size in ((window.MIN_WIDTH, window.MIN_HEIGHT), (900, 600)):
                     with self.subTest(style=style, lang=lang, size=size):
                         QApplication.setStyle(style)
                         os.environ["LC_ALL"] = lang

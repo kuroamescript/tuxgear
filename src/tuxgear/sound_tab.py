@@ -3,15 +3,20 @@
 A slider sends when it is let go (keys and the wheel send each step). The service's state moves every slider that
 is not held to the values it shows, so a refused change snaps back on its own.
 """
-from PyQt6.QtCore import QSize, Qt, QTimer
-from PyQt6.QtWidgets import QButtonGroup, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSlider, QVBoxLayout, QWidget
+from PyQt6.QtCore import QPoint, QSize, Qt, QTimer
+from PyQt6.QtGui import QColor, QFont, QFontMetrics, QPainter
+from PyQt6.QtWidgets import (QButtonGroup, QComboBox, QGridLayout, QHBoxLayout, QLabel, QSlider, QStyle,
+                             QStyleOptionSlider, QVBoxLayout, QWidget)
 
+from tuxgear import theme
 from tuxgear.i18n import tr
 from tuxgear.sound_config import (EQ_NODE, FREQS, GAIN_RANGE, GAME_SINK, PREAMP_RANGE, PRESETS, STEP, node_name,
                                   wav_problem)
-from tuxgear.widgets import add_row, control, new_form, value_label, wheel_needs_focus, wrapping_label
+from tuxgear.widgets import (OptionRow, control, option_button, section_label, tone, value_label, wheel_needs_focus,
+                             wrapping_label)
 
-PER_ROW = 3  # surround profiles per row: more would widen the column past the window's minimum
+PER_ROW = 3  # surround profiles per row when they do not fit in one
+SCALE_DB = (12, 6, 0, -6, -12)  # the lines of the band graph
 
 
 def db_text(db: float) -> str:
@@ -19,6 +24,11 @@ def db_text(db: float) -> str:
     sign = "+" if db > 0 else "\u2212" if db < 0 else ""
     whole, tenth = divmod(round(abs(db) * 10), 10)
     return tr("{sign}{whole}.{tenth} dB").format(sign=sign, whole=whole, tenth=tenth)
+
+
+def band_text(db: float) -> str:
+    """db_text without the unit, for the row of values over the bands."""
+    return db_text(db).removesuffix(" dB")
 
 
 def freq_text(hz: int) -> str:
@@ -37,33 +47,22 @@ def _preset_texts() -> list[str]:
     return [texts[name] for name in PRESETS]
 
 
-def _options(group: QButtonGroup, rows: list[list[str]], name: str) -> QWidget:
-    """Exclusive buttons in rows, button id = position; each only as narrow as its text, so a row fits a column."""
-    field = QWidget()
-    grid = QGridLayout(field)
-    grid.setContentsMargins(0, 0, 0, 0)
-    for r, texts in enumerate(rows):
-        for c, text in enumerate(texts):
-            b = control(QPushButton(text), f"{name} {text}")
-            b.setCheckable(True)
-            b.setAutoDefault(True)  # Enter presses it too, like Space
-            # Styles give text buttons a ~80 px floor; the text needs less, so the row can shrink in a narrow column.
-            margin = b.style().pixelMetric(b.style().PixelMetric.PM_ButtonMargin)
-            b.setMinimumWidth(b.fontMetrics().horizontalAdvance(text) + 2 * margin)
-            group.addButton(b, len(group.buttons()))
-            grid.addWidget(b, r, c)
-    grid.setColumnStretch(max(map(len, rows)), 1)  # buttons keep their own width in a wide column
-    return field
+def scale_text(db: int) -> str:
+    sign = "+" if db > 0 else "\u2212" if db < 0 else ""
+    return f"{sign}{abs(db)}"
 
 
 class _Bands(QWidget):
-    """The band sliders in one row when the width allows, else in two: 32 Hz to 500 Hz above 1 kHz to 16 kHz."""
+    """The band sliders in one row when the width allows, else in two: 32 Hz to 500 Hz above 1 kHz to 16 kHz.
+    A dB scale on the left and a line per scale step run behind each row."""
 
     def __init__(self, columns: list[tuple[QLabel, QSlider, QLabel]]) -> None:
         super().__init__()
         self._columns, self._per_row = columns, 0
         self._grid = QGridLayout(self)
-        self._grid.setContentsMargins(0, 0, 0, 0)
+        self._scale = max(self.fontMetrics().horizontalAdvance(t) for t in (*map(scale_text, SCALE_DB), "dB")) + 12
+        self._grid.setContentsMargins(self._scale, 0, 0, 0)
+        self._grid.setHorizontalSpacing(6)
         self._place(len(columns))
         self._wide = self._grid.minimumSize().width()
         self._place(len(columns) // 2)
@@ -89,6 +88,33 @@ class _Bands(QWidget):
         super().resizeEvent(event)
         self._place(len(self._columns) if self.width() >= self._wide else len(self._columns) // 2)
 
+    def _line_y(self, slider: QSlider, db: int) -> int:
+        """Where the middle of the handle sits at `db`, in this widget's coordinates."""
+        opt = QStyleOptionSlider()
+        slider.initStyleOption(opt)
+        style, cc = slider.style(), QStyle.ComplexControl.CC_Slider
+        groove = style.subControlRect(cc, opt, QStyle.SubControl.SC_SliderGroove, slider)
+        handle = style.subControlRect(cc, opt, QStyle.SubControl.SC_SliderHandle, slider)
+        span = groove.height() - handle.height()
+        pos = QStyle.sliderPositionFromValue(slider.minimum(), slider.maximum(), round(db / STEP), span,
+                                             opt.upsideDown)
+        return slider.mapTo(self, QPoint(0, groove.top() + pos + handle.height() // 2)).y()
+
+    def paintEvent(self, event) -> None:
+        g = QPainter(self)
+        text = QColor(theme.MUTED if self.isEnabled() else theme.DISABLED)
+        right = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        for start in range(0, len(self._columns), self._per_row):
+            (value, first, _), last = self._columns[start], self._columns[start + self._per_row - 1][1]
+            g.setPen(text)
+            g.drawText(0, value.y(), self._scale - 10, value.height(), right, "dB")  # the unit of the row of values
+            for db in SCALE_DB:
+                y = self._line_y(first, db)
+                g.setPen(QColor(theme.ACCENT_TINT if db == 0 else theme.RAISED))  # 0 dB is the reference
+                g.drawLine(self._scale, y, last.geometry().right(), y)
+                g.setPen(text)
+                g.drawText(0, y - 10, self._scale - 10, 20, right, scale_text(db))
+
 
 class SoundTab(QWidget):
     def __init__(self, state, service) -> None:
@@ -96,60 +122,81 @@ class SoundTab(QWidget):
         self.state, self.service = state, service
         self._outputs = outputs(state)  # fixed: a changed profile list makes the window build a new column
         self._lines: list[str] = []
-        self.outputs, self.presets = QButtonGroup(self), QButtonGroup(self)
+        self.outputs = QButtonGroup(self)
         self.values: dict[QSlider, QLabel] = {}
         box = QVBoxLayout(self)
-        self.problem = value_label()  # the latest problem lines, above everything
+        box.setContentsMargins(0, theme.GAP, 0, 0)
+        box.setSpacing(theme.GAP)
+        self.problem = tone(value_label(), "error")  # the latest problem lines, above everything
         self.problem.hide()
         box.addWidget(self.problem)
-        form = new_form()
-        box.addLayout(form)
-        box.addStretch()
 
-        texts = [text for _, text in self._outputs]
+        buttons = []
+        for text in (text for _, text in self._outputs):
+            buttons.append(option_button(text, f"{tr('Surround')} {text}"))
+            self.outputs.addButton(buttons[-1], len(buttons) - 1)
+        self.outputs.idClicked.connect(self._pick_output)
         field = QWidget()
         column = QVBoxLayout(field)
         column.setContentsMargins(0, 0, 0, 0)
-        names = texts[:-2]
-        rows = [names[i:i + PER_ROW] for i in range(0, len(names), PER_ROW)]
-        column.addWidget(_options(self.outputs, [*rows, texts[-2:]], tr("Surround")))  # EQ only and Off last
-        self.hint = wrapping_label(tr("In games choose 7.1 or surround output, not headphones."))
+        column.setSpacing(6)
+        column.addWidget(OptionRow(buttons, PER_ROW, tail=2))  # EQ only and Off start their own row
+        self.hint = tone(wrapping_label(tr("In games choose 7.1 or surround output, not headphones.")), "small")
         column.addWidget(self.hint)
-        add_row(form, tr("Surround"), field)
-        self.outputs.idClicked.connect(self._pick_output)
+        label = QLabel(tr("Surround"))
+        label.setBuddy(field)
+        column.insertWidget(0, label)
 
-        presets = [*_preset_texts(), tr("Custom")]
-        add_row(form, tr("Preset"), _options(self.presets, [presets[:4], presets[4:]], tr("Preset")))
-        self.presets.button(len(presets) - 1).setAccessibleDescription(tr("Move a slider to set your own values."))
-        self.presets.idClicked.connect(self._pick_preset)
+        self.preset_box = wheel_needs_focus(control(QComboBox(), tr("Preset")))
+        self.preset_box.addItems([*_preset_texts(), tr("Custom")])
+        custom = tr("Move a slider to set your own values.")
+        self.preset_box.setItemData(len(PRESETS), custom, Qt.ItemDataRole.ToolTipRole)
+        self.preset_box.setAccessibleDescription(custom)  # why Custom cannot be picked
+        self.preset_box.activated.connect(self._pick_preset)
+        header = QHBoxLayout()
+        header.addWidget(section_label(tr("Equalizer")))
+        header.addStretch()
+        label = tone(QLabel(tr("Preset")), "muted")
+        label.setBuddy(self.preset_box)
+        header.addWidget(label)
+        header.addWidget(self.preset_box)
 
         self.preamp = self._slider(Qt.Orientation.Horizontal, tr("Preamp"), PREAMP_RANGE, tick_db=3)  # 0 dB marked
         self.preamp.valueChanged.connect(lambda v: self._edit(self.service.set_preamp, v * STEP))
-        row = QHBoxLayout()
-        row.addWidget(self.preamp, 1)
-        row.addWidget(self.values[self.preamp])
+        preamp = QHBoxLayout()  # its own row: its range is not the bands' range, so it has no place on their scale
         label = QLabel(tr("Preamp"))
         label.setBuddy(self.preamp)
-        form.addRow(label, row)
+        preamp.addWidget(label)
+        preamp.addWidget(self.preamp, 1)
+        preamp.addWidget(self.values[self.preamp])
 
-        form.addRow(QLabel(tr("Equalizer")))
         self.bands: list[QSlider] = []
         columns = []
         fm = self.fontMetrics()
-        slot = max(fm.horizontalAdvance(t) for t in (*map(freq_text, FREQS), db_text(GAIN_RANGE[0]),
-                                                      db_text(GAIN_RANGE[1])))
+        small = QFont(self.font())
+        small.setPixelSize(theme.SMALL_PX)  # what the stylesheet gives the value and frequency lines
+        slot = max(QFontMetrics(small).horizontalAdvance(t) for t in (*map(freq_text, FREQS), band_text(GAIN_RANGE[0]),
+                                                                     band_text(GAIN_RANGE[1]))) + 4
         for i, hz in enumerate(FREQS):
             slider = self._slider(Qt.Orientation.Vertical, freq_text(hz), GAIN_RANGE, tick_db=6)
-            slider.setMinimumHeight(7 * fm.height())  # the style's ~84 px leave under 2 px per half dB
+            slider.setMinimumHeight(10 * fm.height())  # the style's ~84 px leave under 2 px per half dB
             slider.valueChanged.connect(lambda v, i=i: self._edit(self.service.set_gain, i, v * STEP))
-            freq = QLabel(freq_text(hz))
+            freq = tone(QLabel(freq_text(hz)), "small")
             freq.setBuddy(slider)
-            for text in (self.values[slider], freq):
+            for text in (tone(self.values[slider], "small"), freq):
                 text.setAlignment(Qt.AlignmentFlag.AlignCenter)
                 text.setMinimumWidth(slot)  # equal columns
             self.bands.append(slider)
             columns.append((self.values[slider], slider, freq))
-        form.addRow(_Bands(columns))
+
+        equalizer = QVBoxLayout()
+        equalizer.setSpacing(12)
+        for part in (header, preamp):
+            equalizer.addLayout(part)
+        equalizer.addWidget(_Bands(columns))
+        box.addWidget(field)
+        box.addLayout(equalizer)
+        box.addStretch()
 
         self._refresh()
         service.state.connect(self.show_state)
@@ -171,8 +218,10 @@ class SoundTab(QWidget):
 
     def _show_value(self, slider: QSlider, value: int) -> None:
         text = db_text(value * STEP)
-        self.values[slider].setText(text)
+        # A band's line has no unit, the scale beside it says dB; the preamp's line stands alone.
+        self.values[slider].setText(text if slider is self.preamp else band_text(value * STEP))
         slider.setAccessibleDescription(text)  # the slider's own value is in half-dB steps
+        slider.setToolTip(text)
 
     # --- showing --------------------------------------------------------------------------------
 
@@ -185,8 +234,8 @@ class SoundTab(QWidget):
         s, active = self.state.settings, self.state.active
         targets, names = [t for t, _ in self._outputs], list(PRESETS)
         self._check(self.outputs, targets.index(active) if active in targets else -1)
-        self._check(self.presets, names.index(s.preset) if s.preset in names else len(names))
-        self.presets.button(len(names)).setEnabled(s.preset is None)  # Custom is what moving a slider makes
+        self.preset_box.setCurrentIndex(names.index(s.preset) if s.preset in names else len(names))
+        self.preset_box.model().item(len(names)).setEnabled(s.preset is None)  # Custom is what moving a slider makes
         self.hint.setVisible(active in targets[:-2])
         for slider, db in zip((self.preamp, *self.bands), (s.preamp, *s.gains)):
             if slider.isSliderDown():

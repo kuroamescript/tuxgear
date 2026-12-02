@@ -197,6 +197,15 @@ STRINGS: dict[str, str] = {
     "Remove surround profile": "Raumklang-Profil entfernen",
     "Remove the surround profile \"{name}\"? The WAV file stays.":
         "Raumklang-Profil „{name}“ entfernen? Die WAV-Datei bleibt erhalten.",
+    "Logitech devices on Linux": "Logitech-Geräte unter Linux",
+    "Version {version}": "Version {version}",
+    "Battery, status and settings of each connected device.":
+        "Akku, Status und Einstellungen jedes verbundenen Geräts.",
+    "Surround profiles of the A50 X and programs that keep their output.":
+        "Raumklang-Profile der A50 X und Programme, die ihre Ausgabe behalten.",
+    "Saved DPI stages, lift-off and button settings for each mouse.":
+        "Gespeicherte DPI-Stufen, Lift-off und Tastenwerte für jede Maus.",
+    "Driver options and when profiles are applied.": "Treiber-Optionen und wann Profile angewendet werden.",
 }
 
 

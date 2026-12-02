@@ -14,7 +14,7 @@ from tuxgear.i18n import tr
 from tuxgear.pages import action_button, page_layout
 from tuxgear.profiles import store_problem
 from tuxgear.sound_config import NAME_MAX, wav_problem
-from tuxgear.widgets import control, value_label, wrapping_label
+from tuxgear.widgets import control, tone, value_label, wrapping_label
 
 KEY = Qt.ItemDataRole.UserRole  # the profile name or the exception a list entry stands for
 
@@ -39,9 +39,9 @@ class SoundPage(QWidget):
         self._lines: list[str] = []
         self.setEnabled(False)  # nothing to act on before the service's first state
         box = page_layout(self)
-        self.message = value_label()  # the latest lines: refused names and files, and the service's problems
+        self.message = tone(value_label(), "error")  # the latest lines: refused names and files, service problems
         self.message.hide()
-        self.store_error = value_label()  # stays: it is why most buttons are off while the file is unreadable
+        self.store_error = tone(value_label(), "error")  # stays: it is why most buttons are off while unreadable
         self.store_error.hide()
         box.addWidget(self.store_error)
         box.addWidget(self.message)
@@ -85,8 +85,8 @@ class SoundPage(QWidget):
         group = QGroupBox(title)
         column = QVBoxLayout(group)
         if note:
-            column.addWidget(wrapping_label(note))
-        empty = wrapping_label(empty_text)
+            column.addWidget(tone(wrapping_label(note), "muted"))
+        empty = tone(wrapping_label(empty_text), "muted")
         column.addWidget(empty)
         row = QHBoxLayout()
         items = control(QListWidget(), title)
