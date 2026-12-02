@@ -26,8 +26,13 @@ STRINGS: dict[str, str] = {
         "Keine Berechtigung zum Öffnen des Geräts. udev-Regel installieren, siehe README.",
     "The device did not answer. Switch it on, wake it and refresh.":
         "Das Gerät hat nicht geantwortet. Einschalten, aufwecken und aktualisieren.",
-    "Disabled. Turn on experimental drivers in the tray menu.":
-        "Deaktiviert. Experimentelle Treiber im Tray-Menü einschalten.",
+    "This model has not been tested with TuxGear. Changes are blocked until you allow them.":
+        "Dieses Modell wurde mit TuxGear nicht getestet. Änderungen sind gesperrt, bis du sie erlaubst.",
+    "Allow changes": "Änderungen erlauben",
+    "Technical details": "Technische Details",
+    "Settings verification": "Prüfstufe Einstellungen",
+    "untested": "ungetestet",
+    "Report rate": "Abtastrate",
     "Battery": "Akku",
     "Status": "Status",
     "Verification": "Prüfstufe",

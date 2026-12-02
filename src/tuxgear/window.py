@@ -1,31 +1,26 @@
-"""Main window: sidebar, page header and an overview with a column per device. Driven by the scan, mouse and
-headset services."""
-from dataclasses import replace
-
+"""Main window: sidebar, page header and an overview with a device page per device. Driven by the scan, mouse
+and headset services."""
 from PyQt6.QtCore import QEvent, QSize, Qt, QTimer
 from PyQt6.QtGui import QFont, QIcon
 from PyQt6.QtWidgets import (QAbstractSlider, QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel,
-                             QListWidget, QListWidgetItem, QMainWindow, QPushButton, QScrollArea, QSizePolicy,
+                             QListWidget, QListWidgetItem, QMainWindow, QPushButton, QScrollArea,
                              QStackedWidget, QVBoxLayout, QWidget)
 
 from tuxgear import __version__, theme
-from tuxgear.controls.hidpp_mouse import LOD_CHOICES
+from tuxgear.device_page import HEADSET_SOURCES, DevicePage, device_key, mouse_controls
 from tuxgear.headset_service import HeadsetState
-from tuxgear.headset_tabs import build_headset_settings
 from tuxgear.i18n import tr
 from tuxgear.model import Reading
 from tuxgear.mouse_service import MouseState
-from tuxgear.mouse_tabs import build_mouse_settings
-from tuxgear.pages import ProfileRow, SettingsPage, store_problem
+from tuxgear.pages import SettingsPage, store_problem
 from tuxgear.service import ScanService
 from tuxgear.sound_page import SoundPage
 from tuxgear.sound_tab import outputs
-from tuxgear.tray import status_label, tier_label, battery_text
-from tuxgear.widgets import control, new_form, theme_icon, tone, wrapping_label
+from tuxgear.widgets import theme_icon, tone, wrapping_label
 
 LOADING, EMPTY, ERROR, OVERVIEW = range(4)
 AUDIO_ROW = 1  # the sidebar entry of the Audio page, right after Overview
-PANEL_MIN_WIDTH = 340  # the A50 X column with its equalizer in two rows
+PANEL_MIN_WIDTH = 340  # the A50 X page with its equalizer in two rows
 COLUMN_WIDTH = PANEL_MIN_WIDTH + 24  # room for a vertical scroll bar (Breeze's is 21 px)
 # One column always fits: the sidebar, the main area's padding and the narrowest column.
 MIN_WIDTH, MIN_HEIGHT = theme.SIDEBAR_WIDTH + 2 * theme.PAD + COLUMN_WIDTH, 420
@@ -33,177 +28,14 @@ SCROLL_KEYS = {Qt.Key.Key_PageUp: QAbstractSlider.SliderAction.SliderPageStepSub
                Qt.Key.Key_PageDown: QAbstractSlider.SliderAction.SliderPageStepAdd,
                Qt.Key.Key_Home: QAbstractSlider.SliderAction.SliderToMinimum,
                Qt.Key.Key_End: QAbstractSlider.SliderAction.SliderToMaximum}
-STATUS_COLOURS = {"ok": theme.OK, "no_response": theme.WARN, "no_permission": theme.ERROR, "disabled": theme.DISABLED}
-
-
-def status_hint(r: Reading) -> str:
-    if r.status == "no_permission":
-        return tr("No permission to open the device. Install the udev rule, see README.")
-    if r.status == "no_response":
-        return tr("The device did not answer. Switch it on, wake it and refresh.")
-    if r.status == "disabled":
-        return tr("Disabled. Turn on experimental drivers in the tray menu.")
-    return ""
-
-
-def detail_rows(r: Reading) -> list[tuple[str, str]]:
-    rows = [(tr("Battery"), battery_text(r.battery))] if r.battery is not None else []
-    rows.append((tr("Status"), status_label(r.status)))
-    if hint := status_hint(r):
-        rows.append(("", hint))  # sits under the status it explains
-    return rows + [(tr("Verification"), tier_label(r.tier)), (tr("Source"), r.source),
-                   (tr("USB ID"), f"{r.vid:04x}:{r.pid:04x}")]
-
-
-# shortcut: the kind comes from the driver id or a matching mouse; upgrade when a Reading carries its kind.
-HEADSET_SOURCES = {"astro_a50x"}
-
-
-def mouse_controls(mouse: MouseState) -> tuple[bool, bool, bool]:
-    """What decides which controls a mouse's tabs have and whether they work: a change rebuilds its column."""
-    return mouse.writable, mouse.answering, mouse.lod in LOD_CHOICES  # a level not offered has no lift-off row
-
-
-def device_kind(reading: Reading, mouse: MouseState | None) -> str:
-    return "mouse" if mouse is not None else "headset" if reading.source in HEADSET_SOURCES else ""
-
-
-class DeviceCard(QFrame):
-    """Drawing of the device kind, name, status, battery glyph and details."""
-
-    def __init__(self, reading: Reading, mouse: MouseState | None = None) -> None:
-        super().__init__()
-        self.setObjectName("card")
-        self.reading = reading
-        self.uid = mouse.ref.unit_id if mouse is not None else None
-        self.setToolTip(reading.name)
-        self.setAccessibleName(reading.name)  # the visible name may be elided
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(20, 20, 20, 20)
-        outer.setSpacing(12)
-        top = QHBoxLayout()
-        top.setSpacing(20)
-        self.icon = theme.illustration(device_kind(reading, mouse))  # unknown kind: no picture rather than a wrong one
-        if self.icon is not None:
-            top.addWidget(self.icon, 0, Qt.AlignmentFlag.AlignTop)
-        info = QVBoxLayout()
-        info.setSpacing(6)
-        self.name = QLabel(reading.name)
-        self.name.setObjectName("deviceName")
-        self.name.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)  # elides, never widens
-        info.addWidget(self.name)
-        status = QHBoxLayout()
-        status.setSpacing(8)
-        status.addWidget(theme.StatusDot(STATUS_COLOURS.get(reading.status, theme.MUTED)))
-        self.status = wrapping_label(tr("Connected") if reading.status == "ok" else status_label(reading.status))
-        status.addWidget(self.status, 1)
-        info.addLayout(status)
-        details = new_form()
-        details.setVerticalSpacing(2)
-        for label_text, value_text in detail_rows(reading):
-            if label_text == tr("Status"):
-                continue  # shown beside the dot
-            if not label_text:
-                info.addWidget(tone(wrapping_label(value_text), "muted"))  # the next step, under the status
-            elif label_text == tr("Battery"):
-                info.addLayout(self._battery_row())
-            else:
-                label, value = tone(QLabel(label_text), "small"), tone(wrapping_label(value_text), "small")
-                value.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-                label.setBuddy(value)  # labelled-by relation; an accessible name would hide the value
-                details.addRow(label, value)
-        info.addSpacing(4)
-        info.addLayout(details)
-        info.addStretch()
-        top.addLayout(info, 1)
-        outer.addLayout(top)
-        if mouse is not None and not mouse.answering:
-            outer.addWidget(tone(wrapping_label(tr("The mouse does not answer. Switch it on or move it.")), "warn"))
-        outer.addStretch()  # a card stretched to its neighbour's height keeps its content at the top
-
-    def title(self) -> str:
-        return self.name.text()
-
-    def _battery_row(self) -> QHBoxLayout:
-        battery = self.reading.battery
-        glyph = theme.BatteryGlyph(bool(battery.charging))
-        glyph.setValue(battery.percent)
-        glyph.setFormat(battery_text(replace(battery, charging=False)))  # "charging" is its own word beside it
-        glyph.setAccessibleName(tr("Battery"))
-        glyph.setAccessibleDescription(glyph.text())  # the shown text, so an approximate value keeps its "~"
-        row = QHBoxLayout()
-        row.setSpacing(8)
-        row.addWidget(glyph)
-        if battery.charging:
-            row.addWidget(tone(QLabel(tr("charging")), "muted"))
-        row.addStretch()
-        return row
-
-    def resizeEvent(self, event) -> None:
-        super().resizeEvent(event)  # the layout has placed the name already
-        self.name.setText(self.name.fontMetrics().elidedText(self.reading.name, Qt.TextElideMode.ElideRight,
-                                                             self.name.width()))
-
-
-class DeviceColumn(QWidget):
-    """One device: its card on top and, for a mouse or an A50 X base with working settings, its tabs below.
-
-    audio: the Surround row of the Audio tab (A50 X with sound available), else None; a change rebuilds the column.
-    """
-
-    def __init__(self, reading: Reading, mouse: MouseState | None = None, mice=None,
-                 headset: HeadsetState | None = None, headsets=None, sound_state=None, sound=None) -> None:
-        super().__init__()
-        self.reading, self.mice = reading, mice
-        self.unit_id = mouse.ref.unit_id if mouse is not None else None
-        self.node = headset.ref.node if headset is not None else None
-        self.audio = outputs(sound_state) if sound_state is not None else None
-        self.controls = mouse_controls(mouse) if mouse is not None else None
-        self._box = QVBoxLayout(self)
-        self._box.setContentsMargins(0, 0, 0, 0)
-        self._box.setSpacing(theme.GAP)
-        self.card = DeviceCard(reading, mouse)
-        self._box.addWidget(self.card)
-        # Below the card, not in it: a rescan swaps the card, and the row may have a dialog open.
-        self.profile_row = ProfileRow(mouse, mice) if mouse is not None else None
-        if self.profile_row is not None:
-            self._box.addWidget(self.profile_row)
-        self.tabs = None
-        if mouse is not None:
-            self.tabs = build_mouse_settings(mouse, mice)
-            self.tabs.setEnabled(mouse.answering)
-            # a profile created, renamed, duplicated or deleted: the stages follow at once
-            self.profile_row.changed.connect(lambda _uid: self.tabs._refresh())
-        elif headset is not None or sound_state is not None:
-            self.tabs = build_headset_settings(headset, headsets, sound_state, sound)
-        if self.tabs is not None:
-            panel = QFrame()  # the tabs sit inside a panel, their bar on top of it
-            panel.setObjectName("panel")
-            box = QVBoxLayout(panel)
-            box.setContentsMargins(16, 12, 16, 16)
-            box.addWidget(self.tabs)
-            self._box.addWidget(panel)
-        self._box.addStretch(1)  # a short column (card only) stays at the top; the card keeps its height
-
-    def set_reading(self, reading: Reading, mouse: MouseState | None, headset: HeadsetState | None = None) -> None:
-        """New values from a rescan: swap only the card, so the tabs keep their state and focus."""
-        if mouse is not None or headset is not None:
-            self.tabs.show_state(mouse or headset)
-        if reading == self.reading:
-            return
-        card = DeviceCard(reading, mouse)
-        self._box.replaceWidget(self.card, card)
-        self.card.setParent(None)  # out of the tree now, so lookups and the focus chain never see it
-        self.card.deleteLater()
-        self.card, self.reading = card, reading
 
 
 def state_page(label: QLabel) -> QWidget:
-    """Loading, empty or error: the line in a panel at the top of the overview, where the cards would be."""
+    """Loading, empty or error: the line in a box at the top of the overview, where the pages would be."""
     label.setProperty("box", True)
     page = QWidget()
     box = QVBoxLayout(page)
-    box.setContentsMargins(0, 0, 0, 0)  # same left edge as the cards
+    box.setContentsMargins(0, 0, 0, 0)  # same left edge as the device pages
     box.addWidget(label)
     box.addStretch()
     return page
@@ -227,9 +59,9 @@ class MainWindow(QMainWindow):
     def __init__(self, service: ScanService, mice, headsets, sound=None) -> None:
         super().__init__()
         self.service, self.mice, self.headsets, self.sound = service, mice, headsets, sound
-        self._sound_state = None  # the last SoundState; the Audio tab exists only while it says available
+        self._sound_state = None  # the last SoundState; the Sound section exists only while it says available
         self.quitting = False
-        self._columns: list[DeviceColumn] = []
+        self._columns: list[DevicePage] = []
         self._readings: list[Reading] = []
         self._mouse_states: list[MouseState] = []
         self._headset_states: list[HeadsetState] = []
@@ -237,7 +69,7 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(tr("TuxGear"))
         self.setMinimumSize(MIN_WIDTH, MIN_HEIGHT)
 
-        # A column per device: every battery is visible at a glance, and a mouse's settings sit right under it.
+        # A column per device page: every battery is visible at a glance, the settings right under it.
         self._grid = QGridLayout()
         self._grid.setSpacing(theme.GAP)
         content = QWidget()
@@ -251,7 +83,7 @@ class MainWindow(QMainWindow):
         self._loading = tone(wrapping_label(tr("Reading devices …")), "muted")
         self._empty = wrapping_label(tr("No Logitech device found. Connect a device or run \"tuxgear probe\"."))
         self._error = tone(wrapping_label(), "error")
-        self._scan_error = tone(wrapping_label(), "error")  # a failed refresh while columns are shown; they stay below
+        self._scan_error = tone(wrapping_label(), "error")  # a failed refresh while pages are shown; they stay below
         self.mouse_error = tone(wrapping_label(), "error")  # mouse discovery or profile file problems
         for label in (self._error, self._scan_error, self.mouse_error):
             label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)  # copy into a bug report
@@ -377,7 +209,7 @@ class MainWindow(QMainWindow):
         else:
             self.show_readings(self.service.last)
 
-    def columns(self) -> list[DeviceColumn]:
+    def columns(self) -> list[DevicePage]:
         return list(self._columns)
 
     def show_loading(self) -> None:
@@ -409,15 +241,16 @@ class MainWindow(QMainWindow):
         self._show_columns()
 
     def _show_headsets(self, states: list[HeadsetState]) -> None:
-        self._headset_states = states  # a base missing here loses its tabs: its node may belong to another device
+        self._headset_states = states  # a base missing here loses its sections: its node may be another device's
         self._show_columns()
 
     def _headset_changed(self, state: HeadsetState) -> None:
-        # the tabs follow on their own; kept here so a rebuilt column starts from the confirmed values
+        # the sections follow on their own; kept here so a rebuilt page starts from the confirmed values
         self._headset_states = [state if h.ref.node == state.ref.node else h for h in self._headset_states]
 
     def _sound_changed(self, state) -> None:
-        # The Audio tab and page follow on their own; the column is built again only when its Surround row changes.
+        # The Sound section and the Audio page follow on their own; the device page is built again only when its
+        # surround outputs change.
         self._sound_state = state
         self.nav.setRowHidden(AUDIO_ROW, not state.available)
         if not state.available and self.nav.currentRow() == AUDIO_ROW:
@@ -459,11 +292,11 @@ class MainWindow(QMainWindow):
         layout = [(r.name, m and m.ref.unit_id, m and mouse_controls(m), h and h.ref.node, a)
                   for (r, m, h), a in zip(rows, audio_of)]
         if layout == [(c.reading.name, c.unit_id, c.controls, c.node, c.audio) for c in self._columns]:
-            # Same devices as shown: update in place, so a rescan never resets an open tab or the focus.
+            # Same devices as shown: update in place, so a rescan never resets open details or the focus.
             for column, (r, m, h) in zip(self._columns, rows):
                 column.set_reading(r, m, h)
         elif QApplication.activeModalWidget() is not None:
-            # A profile dialog is open and its row lives in a column: rebuild after it closes, or what the user typed
+            # A profile dialog is open and its row lives in a page: rebuild after it closes, or what the user typed
             # would be lost. shortcut: polls every 250 ms, upgrade if more dialogs ever need this.
             if not self._rebuild_waits:
                 self._rebuild_waits = True
@@ -474,15 +307,17 @@ class MainWindow(QMainWindow):
                 self._grid.removeWidget(column)
                 column.setParent(None)
                 column.deleteLater()
-            self._columns = [DeviceColumn(r, m, self.mice, h, self.headsets, a and self._sound_state, self.sound)
+            opened = {c.unit_id or c.reading.name for c in self._columns if c.details_open()}  # their device_key
+            self._columns = [DevicePage(r, m, self.mice, h, self.headsets, a and self._sound_state, self.sound,
+                                        scan=self.service, details_open=device_key(r, m) in opened)
                              for (r, m, h), a in zip(rows, audio_of)]
         self._reflow()
         self._tab_order()
 
     def _tab_order(self) -> None:
-        # Columns are built after the refresh button and would follow it; keep nav, cards and tabs, Refresh,
-        # then the other pages (Tab skips whatever is hidden, so only the shown page is reached after the nav).
-        # A swapped card joins the chain at its end, so each part is walked on its own (its own chain is intact).
+        # Device pages are built after the refresh button and would follow it; keep nav, each page's controls,
+        # Refresh, then the other pages (Tab skips whatever is hidden, so only the shown page is reached after the
+        # nav). A part made later (a note's button) joins the chain at its end, so each part is placed on its own.
         chain = [self.nav]
 
         def walk(part: QWidget) -> None:
@@ -492,11 +327,13 @@ class MainWindow(QMainWindow):
                     chain.append(w)
                 w = w.nextInFocusChain()
         for c in self._columns:
-            walk(c.card)
+            if c.allow_button is not None:
+                chain.append(c.allow_button)
             if c.profile_row is not None:  # named: the row's own chain does not start at the row
                 chain += [c.profile_row.combo, c.profile_row.menu_button]
-            if c.tabs is not None:
-                walk(c.tabs)
+            if c.settings is not None:
+                walk(c.settings)
+            chain.append(c.details_button)
         chain.append(self.refresh_button)
         if self.sound_page is not None:
             walk(self.sound_page)
@@ -507,7 +344,7 @@ class MainWindow(QMainWindow):
     def _reflow(self) -> None:
         # The sections stack, not the viewport: a hidden overview keeps a stale size. Each column has 24 px to
         # spare, enough for a vertical scroll bar. Never more columns than devices, so two devices share the width.
-        # A column that needs more (the Audio tab) widens them all.
+        # A column that needs more (the Sound section) widens them all.
         available = self.sections.width() - 2 * self.overview.frameWidth()
         widest = max((c.minimumSizeHint().width() for c in self._columns), default=0)
         columns = max(1, min(len(self._columns), available // max(COLUMN_WIDTH, widest + 24)))
@@ -517,11 +354,11 @@ class MainWindow(QMainWindow):
             self._grid.removeWidget(column)
         for i, column in enumerate(self._columns):
             self._grid.addWidget(column, i // columns, i % columns)
-        # Cards side by side get one height, so the tab panels under them start on one line. The width each
-        # column will get, less a scroll bar: a slightly low guess only makes the cards a little taller.
+        # Headers side by side get one height, so the sections under them start on one line. The width each
+        # column will get, less a scroll bar: a slightly low guess only makes the headers a little taller.
         width = (available - theme.GAP * (columns - 1)) // columns - 12
         for start in range(0, len(self._columns), columns):
-            cards = [c.card for c in self._columns[start:start + columns]]
+            cards = [c.header for c in self._columns[start:start + columns]]
             for card in cards:
                 card.setMinimumHeight(0)
             tallest = max(card.heightForWidth(width) if card.hasHeightForWidth() else card.sizeHint().height()

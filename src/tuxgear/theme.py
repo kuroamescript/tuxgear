@@ -46,7 +46,7 @@ QListWidget#nav::item:focus {{ border-color: {ACCENT}; }}
 #pageTitle {{ font-size: {TITLE_PX}px; font-weight: 600; }}
 #pageLine {{ color: {MUTED}; }}
 #deviceName {{ font-size: {NAME_PX}px; font-weight: 600; }}
-#card, #panel {{ background: {SURFACE}; border: 1px solid {BORDER}; border-radius: 10px; }}
+#card {{ background: {SURFACE}; border: 1px solid {BORDER}; border-radius: 10px; }}
 QLabel[role="section"] {{ font-size: {SECTION_PX}px; font-weight: 600; }}
 QLabel:disabled {{ color: {DISABLED}; }}
 QLabel[tone="muted"] {{ color: {MUTED}; }}
@@ -118,7 +118,7 @@ QTabBar::tab:selected:disabled {{ background: {RAISED}; border-bottom-color: {DI
 QGroupBox {{ background: {SURFACE}; border: 1px solid {BORDER}; border-radius: 10px; margin-top: 28px;
             padding: 8px 12px 12px 12px; font-size: {SECTION_PX}px; font-weight: 600; }}
 QGroupBox::title {{ subcontrol-origin: margin; subcontrol-position: top left; left: 2px; padding: 0 0 6px 0; }}
-#panel QGroupBox {{ background: transparent; border: none; margin-top: 24px; padding: 4px 0 0 0; }}
+DevicePage QGroupBox {{ background: transparent; border: none; margin-top: 24px; padding: 4px 0 0 0; }}
 QListWidget {{ background: {SURFACE}; alternate-background-color: {RAISED}; border: 1px solid {BORDER};
               border-radius: 8px; padding: 4px; outline: none; }}
 QListWidget:focus {{ border: 2px solid {ACCENT}; padding: 3px; }}

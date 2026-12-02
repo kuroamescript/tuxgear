@@ -49,7 +49,7 @@ class MouseSettings(QWidget):
     def __init__(self, state, mice) -> None:
         super().__init__()
         self.state, self.mice, self.uid = state, mice, state.ref.unit_id
-        # Fixed at build: a flip of "Experimental drivers" makes the window build a new column.
+        # Fixed at build: a flip of "Experimental drivers" makes the window build a new page, which says why.
         self.writable = state.writable
         self._lines: list[str] = []
         self._values: dict[str, QLabel] = {}  # read-only mode: setting -> value label
@@ -64,9 +64,6 @@ class MouseSettings(QWidget):
         self.problem_label = tone(value_label(), "error")  # the latest problem lines for this mouse, at the top
         self.problem_label.hide()
         box.addWidget(self.problem_label)
-        if not self.writable:
-            box.addWidget(tone(wrapping_label(tr("Changing settings needs Experimental drivers for this mouse.")),
-                               "warn"))
         box.addWidget(section_label(tr("Sensitivity (DPI)")))
         box.addLayout(self._dpi_form())
         if state.analog:

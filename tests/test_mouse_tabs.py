@@ -437,8 +437,8 @@ class MouseTabsTest(unittest.TestCase):
         tabs = self.build(state(writable=False))
         for kind in CONTROLS:
             self.assertEqual(tabs.findChildren(kind), [], kind)
-        hint = "Changing settings needs Experimental drivers for this mouse."
-        self.assertIn(hint, self.visible_texts(tabs))
+        # the page says why, with its "Allow changes" button (tests/test_device_page.py)
+        self.assertNotIn("Changing settings needs Experimental drivers for this mouse.", self.visible_texts(tabs))
         self.assertEqual(self.buddy(tabs, "DPI").text(), "1600")
         self.assertEqual(self.buddy(tabs, "Lift-off height").text(), "high")
         self.mice.changed.emit(state(writable=False, dpi=800))
@@ -487,8 +487,7 @@ class MouseTabsTest(unittest.TestCase):
                      "Wie stark sich der Klick anfühlt."):
             self.assertIn(text, self.visible_texts(tabs))
         tabs = self.build(state(writable=False))
-        self.assertIn("Zum Ändern der Einstellungen dieser Maus „Experimentelle Treiber“ einschalten.",
-                      self.visible_texts(tabs))
+        self.assertEqual(self.buddy(tabs, "Abhebehöhe").text(), "hoch")  # the read-only rows; the page says why
 
 
 
