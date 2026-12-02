@@ -160,8 +160,8 @@ STRINGS: dict[str, str] = {
     "Enter a name for the surround profile.": "Einen Namen für das Raumklang-Profil eingeben.",
     "Audio": "Audio",
     "Surround": "Raumklang",
-    "Preset": "Voreinstellung",
-    "Custom": "Eigene",
+    "Own values": "Eigene Werte",
+    "Set up surround": "Raumklang einrichten",
     "Neutral": "Neutral",
     "Game": "Spiel",
     "Movie": "Film",
@@ -173,7 +173,6 @@ STRINGS: dict[str, str] = {
     "In games choose 7.1 or surround output, not headphones.":
         "Im Spiel 7.1 oder Surround als Ausgabe wählen, nicht Kopfhörer.",
     "{sign}{whole}.{tenth} dB": "{sign}{whole},{tenth} dB",
-    "Move a slider to set your own values.": "Einen Regler bewegen, um eigene Werte einzustellen.",
     "The name can have at most {n} characters.": "Der Name darf höchstens {n} Zeichen haben.",
     "Restart audio": "Audio neu starten",
     "Surround profiles": "Raumklang-Profile",

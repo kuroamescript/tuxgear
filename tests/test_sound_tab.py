@@ -22,6 +22,7 @@ else:
 
 from tuxgear.profiles import ProfileStore
 from tuxgear.sound_config import EQ_NODE, GAME_SINK, PRESETS, SurroundProfile, write_conf
+from tests.test_headset_tabs import check_group_keyboard
 from tests.test_hidpp_mouse import ENGLISH
 from tests.test_sound_config import wav
 from tests.test_sound_service import ATMOS, SPEAKERS, FakeAudio
@@ -116,15 +117,10 @@ class SoundTabTest(unittest.TestCase):
         return b.text() if b else None
 
     def presets(self, tab):
-        return [tab.preset_box.itemText(i) for i in range(tab.preset_box.count())]
-
-    def custom_enabled(self, tab):
-        return tab.preset_box.model().item(tab.preset_box.count() - 1).isEnabled()
+        return [b.text() for b in tab.presets.buttons()]
 
     def pick_preset(self, tab, index):
-        """What picking an entry of the preset list does."""
-        tab.preset_box.setCurrentIndex(index)
-        tab.preset_box.activated.emit(index)
+        tab.presets.button(index).click()
 
     def pw_cli(self):
         return self.audio.named("pw-cli")
@@ -153,7 +149,7 @@ class SoundTabTest(unittest.TestCase):
     def test_rows_options_and_values(self):
         tab = self.build()
         self.assertEqual(self.texts(tab.outputs), ["Dolby Atmos", "EQ only", "Off"])
-        self.assertEqual(self.presets(tab), ["Neutral", "Game", "Movie", "Music", "Voice", "Bass", "Custom"])
+        self.assertEqual(self.presets(tab), ["Neutral", "Game", "Movie", "Music", "Voice", "Bass", "Own values"])
         self.assertEqual([s.accessibleName() for s in tab.bands], FREQ_TEXTS)
         self.assertEqual(tab.preamp.accessibleName(), "Preamp")
         self.assertEqual([tab.values[s].text() for s in tab.bands], ["0.0"] * 10)  # Neutral; the scale says dB
@@ -167,7 +163,7 @@ class SoundTabTest(unittest.TestCase):
         self.assertEqual((tab.preamp.minimum(), tab.preamp.maximum(), tab.preamp.tickInterval()), (-30, 6, 6))  # 0 dB too
         self.assertFalse(tab.preamp.hasTracking())
         self.assertEqual(self.checked(tab.outputs), "Off")  # the Game sink is the default sink
-        self.assertEqual(tab.preset_box.currentText(), "Neutral")
+        self.assertEqual(self.checked(tab.presets), "Neutral")
         self.assertTrue(tab.hint.isHidden())
         self.assertTrue(tab.problem.isHidden())
 
@@ -199,26 +195,24 @@ class SoundTabTest(unittest.TestCase):
             self.assertTrue(s.focusPolicy() & Qt.FocusPolicy.TabFocus, s.accessibleName())
         # an exclusive group is one Tab stop, arrows move inside it
         self.assertTrue(any(b.focusPolicy() & Qt.FocusPolicy.TabFocus for b in tab.outputs.buttons()))
-        self.assertEqual(tab.preset_box.focusPolicy(), Qt.FocusPolicy.StrongFocus)  # the wheel does not take focus
-        self.assertEqual(tab.preset_box.cursor().shape(), Qt.CursorShape.PointingHandCursor)
         self.assertEqual(tab.outputs.button(0).accessibleName(), "Surround Dolby Atmos")
-        self.assertEqual(tab.preset_box.accessibleName(), "Preset")
+        self.assertEqual(tab.presets.button(1).accessibleName(), "Equalizer Game")
         labels = {l.text(): l.buddy() for l in tab.findChildren(QLabel) if l.buddy() is not None}
         self.assertIs(labels["32 Hz"], tab.bands[0])
         self.assertIs(labels["16 kHz"], tab.bands[9])
         self.assertIs(labels["Preamp"], tab.preamp)
         self.assertTrue(labels["Surround"].isAncestorOf(tab.outputs.button(0)))
-        self.assertIs(labels["Preset"], tab.preset_box)
-        self.assertIn("Equalizer", [l.text() for l in tab.findChildren(QLabel)])
+        self.assertTrue(labels["Equalizer"].isAncestorOf(tab.presets.button(0)))
+        self.assertTrue(all(l.property("role") != "section" for l in tab.findChildren(QLabel)))
 
     def test_german_texts(self):
         os.environ.update(GERMAN)
         self.audio.default = ATMOS
         tab = self.build()
         self.assertEqual(self.texts(tab.outputs), ["Dolby Atmos", "Nur Equalizer", "Aus"])
-        self.assertEqual(self.presets(tab), ["Neutral", "Spiel", "Film", "Musik", "Stimme", "Bass", "Eigene"])
+        self.assertEqual(self.presets(tab), ["Neutral", "Spiel", "Film", "Musik", "Stimme", "Bass", "Eigene Werte"])
         texts = [l.text() for l in tab.findChildren(QLabel)]
-        for text in ("Raumklang", "Voreinstellung", "Vorverstärkung", "Equalizer", "32 Hz", "1 kHz"):
+        for text in ("Raumklang", "Vorverstärkung", "Equalizer", "32 Hz", "1 kHz"):
             self.assertIn(text, texts)
         self.assertEqual(tab.preamp.accessibleName(), "Vorverstärkung")
         self.assertEqual(tab.values[tab.preamp].text(), "\u22123,0 dB")
@@ -271,8 +265,7 @@ class SoundTabTest(unittest.TestCase):
         band.setSliderDown(False)
         self.assertTrue(wait_for(self.app, lambda: self.store.sound().gains[0] == 2.5))
         self.assertEqual(len(self.pw_cli()), 2)  # one request, on each running filter sink (EQ only and Atmos)
-        self.assertEqual(tab.preset_box.currentText(), "Custom")
-        self.assertTrue(self.custom_enabled(tab))
+        self.assertEqual(self.checked(tab.presets), "Own values")
         self.assertEqual(band.accessibleDescription(), "+2.5 dB")
 
     def test_the_preamp_sends_on_release_too(self):
@@ -299,8 +292,7 @@ class SoundTabTest(unittest.TestCase):
         self.assertTrue(wait_for(self.app, lambda: self.store.sound().preset == "Bass"))
         self.app.processEvents()
         self.assertEqual(len(self.pw_cli()), 2)  # one request for all eleven values
-        self.assertEqual(tab.preset_box.currentText(), "Bass")
-        self.assertFalse(self.custom_enabled(tab))  # Custom comes from moving a slider
+        self.assertEqual(self.checked(tab.presets), "Bass")
         self.assertEqual(tab.values[tab.bands[0]].text(), "+6.0")
         self.pick_preset(tab, 5)  # the shown preset again
         self.app.processEvents()
@@ -329,7 +321,7 @@ class SoundTabTest(unittest.TestCase):
         self.assertTrue(wait_for(self.app, lambda: self.problems))
         self.assertTrue(wait_for(self.app, lambda: band.value() == 0))
         self.assertEqual(tab.values[band].text(), "0.0")
-        self.assertEqual(tab.preset_box.currentText(), "Neutral")
+        self.assertEqual(self.checked(tab.presets), "Neutral")
         self.assertEqual(self.problem_text(tab),
                          "The audio system refused the change (Error: unknown object 71).")
         del self.audio.errors["pw-cli"]
@@ -344,7 +336,8 @@ class SoundTabTest(unittest.TestCase):
 
     def test_the_wheel_changes_a_slider_only_with_focus(self):
         tab = self.build()
-        tab.preset_box.setFocus()
+        self.pick_preset(tab, len(PRESETS))
+        tab.presets.button(len(PRESETS)).setFocus()
         for s in (tab.preamp, tab.bands[0]):
             self.assertFalse(self.wheel(s).isAccepted())  # left to the scrolling overview
             self.assertEqual(s.value(), round(-3 * 2) if s is tab.preamp else 0)
@@ -383,18 +376,69 @@ class SoundTabTest(unittest.TestCase):
         self.assertEqual(tab.values[band].text(), "0.0")
         self.assertEqual(len(self.pw_cli()), 1)
 
-    def test_custom_says_how_to_get_it(self):
+    def test_preset_options(self):
         tab = self.build()
-        self.assertFalse(self.custom_enabled(tab))
-        hint = "Move a slider to set your own values."
-        self.assertEqual(tab.preset_box.accessibleDescription(), hint)
-        self.assertEqual(tab.preset_box.itemData(6, Qt.ItemDataRole.ToolTipRole), hint)
+        self.assertEqual(self.presets(tab), ["Neutral", "Game", "Movie", "Music", "Voice", "Bass", "Own values"])
+        self.assertEqual([tab.presets.id(b) for b in tab.presets.buttons()], list(range(len(PRESETS) + 1)))
+        self.assertEqual(self.checked(tab.presets), "Neutral")
         with mock.patch.dict(os.environ, GERMAN):
-            tab = self.build()
-        self.assertEqual(tab.preset_box.accessibleDescription(), "Einen Regler bewegen, um eigene Werte einzustellen.")
+            self.assertEqual(self.presets(self.build())[-1], "Eigene Werte")
+
+    def test_preset_options_are_reachable_with_the_keyboard(self):
+        tab = self.build()
+        check_group_keyboard(self, tab.presets)
+
+    def test_sliders_hidden_for_a_preset(self):
+        tab = self.build()
+        self.assertTrue(tab.custom_box.isHidden())
+
+    def test_sliders_shown_for_custom(self):
+        self.svc.set_gain(0, 1.0)  # a moved slider leaves no preset
+        refreshed(self.app, self.svc)
+        tab = self.build()
+        self.assertIsNone(tab.state.settings.preset)
+        self.assertFalse(tab.custom_box.isHidden())
+        self.assertEqual(self.checked(tab.presets), "Own values")
+
+    def test_own_values_shows_sliders_and_sends_nothing(self):
+        tab = self.build()
+        self.pick_preset(tab, len(PRESETS))
+        self.assertFalse(tab.custom_box.isHidden())
+        self.assertEqual(self.checked(tab.presets), "Own values")
+        self.svc.state.emit(tab.state)  # the same state again
+        self.assertFalse(tab.custom_box.isHidden())
+        self.assertEqual(self.checked(tab.presets), "Own values")
+        self.app.processEvents()
+        self.assertEqual(self.pw_cli(), [])
+        self.assertEqual(self.store.sound().preset, "Neutral")
+
+    def test_preset_click_applies_and_hides(self):
+        tab = self.build()
+        self.pick_preset(tab, len(PRESETS))
+        self.pick_preset(tab, 1)  # Game
+        self.assertTrue(tab.custom_box.isHidden())
+        self.assertTrue(wait_for(self.app, lambda: self.store.sound().preset == "Game"))
+        self.assertEqual(self.checked(tab.presets), "Game")
+
+    def test_setup_button(self):
+        self.assertIsNone(self.build().setup_button)
+        calls = []
+        state = refreshed(self.app, self.svc)
+        tab = sound_tab.build_sound_tab(state, self.svc, on_setup_surround=lambda: calls.append(1))
+        self.addCleanup(tab.deleteLater)
+        self.assertEqual(tab.setup_button.text(), "Set up surround")
+        tab.setup_button.click()
+        tab.setup_button.click()
+        self.assertEqual(calls, [1, 1])
+        with mock.patch.dict(os.environ, GERMAN):
+            tab = sound_tab.build_sound_tab(state, self.svc, on_setup_surround=lambda: None)
+        self.assertEqual(tab.setup_button.text(), "Raumklang einrichten")
+        self.addCleanup(tab.deleteLater)
 
     def test_bands_wrap_into_two_rows_when_narrow(self):
         tab = self.build(width=900)
+        self.pick_preset(tab, len(PRESETS))
+        self.app.processEvents()
         first, high = tab.bands[0], tab.bands[5]
         self.assertEqual(first.y(), high.y())  # one row: 32 Hz to 16 kHz
         self.assertGreater(high.x(), first.x())

@@ -3,19 +3,21 @@
 A slider sends when it is let go (keys and the wheel send each step). The service's state moves every slider that
 is not held to the values it shows, so a refused change snaps back on its own.
 """
+from collections.abc import Callable
+
 from PyQt6.QtCore import QPoint, QSize, Qt, QTimer
 from PyQt6.QtGui import QColor, QFont, QFontMetrics, QPainter
-from PyQt6.QtWidgets import (QButtonGroup, QComboBox, QGridLayout, QHBoxLayout, QLabel, QSlider, QStyle,
-                             QStyleOptionSlider, QVBoxLayout, QWidget)
+from PyQt6.QtWidgets import (QButtonGroup, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSlider,
+                             QStyle, QStyleOptionSlider, QVBoxLayout, QWidget)
 
 from tuxgear import theme
 from tuxgear.i18n import tr
 from tuxgear.sound_config import (EQ_NODE, FREQS, GAIN_RANGE, GAME_SINK, PREAMP_RANGE, PRESETS, STEP, node_name,
                                   wav_problem)
-from tuxgear.widgets import (OptionRow, control, option_button, section_label, tone, value_label, wheel_needs_focus,
-                             wrapping_label)
+from tuxgear.widgets import OptionRow, control, option_button, tone, value_label, wheel_needs_focus, wrapping_label
 
 PER_ROW = 3  # surround profiles per row when they do not fit in one
+PRESETS_PER_ROW = 4
 SCALE_DB = (12, 6, 0, -6, -12)  # the lines of the band graph
 
 
@@ -117,9 +119,10 @@ class _Bands(QWidget):
 
 
 class SoundTab(QWidget):
-    def __init__(self, state, service) -> None:
+    def __init__(self, state, service, on_setup_surround: Callable[[], None] | None = None) -> None:
         super().__init__()
         self.state, self.service = state, service
+        self._own = False  # "Own values" was clicked: the sliders stay shown although a preset is set
         self._outputs = outputs(state)  # fixed: a changed profile list makes the window build a new column
         self._lines: list[str] = []
         self.outputs = QButtonGroup(self)
@@ -143,23 +146,32 @@ class SoundTab(QWidget):
         column.addWidget(OptionRow(buttons, PER_ROW, tail=2))  # EQ only and Off start their own row
         self.hint = tone(wrapping_label(tr("In games choose 7.1 or surround output, not headphones.")), "small")
         column.addWidget(self.hint)
+        self.setup_button = None
+        if on_setup_surround is not None:
+            self.setup_button = control(QPushButton(tr("Set up surround")), tr("Set up surround"))
+            self.setup_button.setObjectName("link")
+            self.setup_button.setFlat(True)
+            self.setup_button.clicked.connect(lambda: on_setup_surround())
+            column.addWidget(self.setup_button, 0, Qt.AlignmentFlag.AlignLeft)
         label = QLabel(tr("Surround"))
         label.setBuddy(field)
         column.insertWidget(0, label)
 
-        self.preset_box = wheel_needs_focus(control(QComboBox(), tr("Preset")))
-        self.preset_box.addItems([*_preset_texts(), tr("Custom")])
-        custom = tr("Move a slider to set your own values.")
-        self.preset_box.setItemData(len(PRESETS), custom, Qt.ItemDataRole.ToolTipRole)
-        self.preset_box.setAccessibleDescription(custom)  # why Custom cannot be picked
-        self.preset_box.activated.connect(self._pick_preset)
-        header = QHBoxLayout()
-        header.addWidget(section_label(tr("Equalizer")))
-        header.addStretch()
-        label = tone(QLabel(tr("Preset")), "muted")
-        label.setBuddy(self.preset_box)
-        header.addWidget(label)
-        header.addWidget(self.preset_box)
+        self.presets = QButtonGroup(self)
+        names = [*_preset_texts(), tr("Own values")]
+        buttons = []
+        for text in names:
+            buttons.append(option_button(text, f"{tr('Equalizer')} {text}", widest=max(names, key=len)))
+            self.presets.addButton(buttons[-1], len(buttons) - 1)
+        self.presets.idClicked.connect(self._pick_preset)
+        presets = QWidget()
+        column = QVBoxLayout(presets)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(6)
+        label = QLabel(tr("Equalizer"))
+        label.setBuddy(presets)
+        column.addWidget(label)
+        column.addWidget(OptionRow(buttons, PRESETS_PER_ROW))
 
         self.preamp = self._slider(Qt.Orientation.Horizontal, tr("Preamp"), PREAMP_RANGE, tick_db=3)  # 0 dB marked
         self.preamp.valueChanged.connect(lambda v: self._edit(self.service.set_preamp, v * STEP))
@@ -191,11 +203,14 @@ class SoundTab(QWidget):
 
         equalizer = QVBoxLayout()
         equalizer.setSpacing(12)
-        for part in (header, preamp):
-            equalizer.addLayout(part)
+        equalizer.addLayout(preamp)
         equalizer.addWidget(_Bands(columns))
+        self.custom_box = QWidget()
+        self.custom_box.setLayout(equalizer)
+        equalizer.setContentsMargins(0, 0, 0, 0)
         box.addWidget(field)
-        box.addLayout(equalizer)
+        box.addWidget(presets)
+        box.addWidget(self.custom_box)
         box.addStretch()
 
         self._refresh()
@@ -234,8 +249,9 @@ class SoundTab(QWidget):
         s, active = self.state.settings, self.state.active
         targets, names = [t for t, _ in self._outputs], list(PRESETS)
         self._check(self.outputs, targets.index(active) if active in targets else -1)
-        self.preset_box.setCurrentIndex(names.index(s.preset) if s.preset in names else len(names))
-        self.preset_box.model().item(len(names)).setEnabled(s.preset is None)  # Custom is what moving a slider makes
+        own = s.preset is None or self._own
+        self._check(self.presets, len(names) if own else names.index(s.preset))
+        self.custom_box.setVisible(own)
         self.hint.setVisible(active in targets[:-2])
         for slider, db in zip((self.preamp, *self.bands), (s.preamp, *s.gains)):
             if slider.isSliderDown():
@@ -275,10 +291,11 @@ class SoundTab(QWidget):
 
     def _pick_preset(self, index: int) -> None:
         names = list(PRESETS)
-        if index < len(names) and names[index] != self.state.settings.preset:
+        self._own = index == len(names)  # own values: show the sliders, send nothing
+        if not self._own and (names[index] != self.state.settings.preset or not self.custom_box.isHidden()):
             self._edit(self.service.apply_preset, names[index])
-        self._refresh()  # Custom is not something to apply: a click on it changes nothing
+        self._refresh()
 
 
-def build_sound_tab(state, service) -> SoundTab:
-    return SoundTab(state, service)
+def build_sound_tab(state, service, on_setup_surround: Callable[[], None] | None = None) -> SoundTab:
+    return SoundTab(state, service, on_setup_surround)

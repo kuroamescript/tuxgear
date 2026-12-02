@@ -16,7 +16,7 @@ from tuxgear.widgets import OptionRow, option_button, section_label, tone, value
 class HeadsetSettings(QWidget):
     """state None: the base is not found, the page has only the Sound section."""
 
-    def __init__(self, state, service, sound_state=None, sound=None) -> None:
+    def __init__(self, state, service, sound_state=None, sound=None, on_setup_surround=None) -> None:
         super().__init__()
         self.state, self.service, self.node = state, service, state and state.ref.node
         self._lines: list[str] = []
@@ -32,7 +32,7 @@ class HeadsetSettings(QWidget):
         box.addWidget(self.problem_label)
         self.sound_tab = None
         if sound_state is not None:
-            self.sound_tab = build_sound_tab(sound_state, sound)
+            self.sound_tab = build_sound_tab(sound_state, sound, on_setup_surround)
             box.addWidget(section_label(tr("Sound")))
             box.addWidget(self.sound_tab)
         if state is not None:
@@ -121,5 +121,5 @@ class HeadsetSettings(QWidget):
         self._refresh()  # the clicked value while it is on its way, or the old one if nothing was sent
 
 
-def build_headset_settings(state, service, sound_state=None, sound=None) -> HeadsetSettings:
-    return HeadsetSettings(state, service, sound_state, sound)
+def build_headset_settings(state, service, sound_state=None, sound=None, on_setup_surround=None) -> HeadsetSettings:
+    return HeadsetSettings(state, service, sound_state, sound, on_setup_surround)

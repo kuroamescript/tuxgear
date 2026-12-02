@@ -121,6 +121,14 @@ class HeadsetSettingsTest(unittest.TestCase):
         self.assertEqual(self.headings(both), ["Sound", "Microphone", "Lighting"])
         self.assertIsNotNone(both.sound_tab)
 
+    def test_setup_surround_reaches_the_sound_tab(self):
+        calls, got = [], []
+        with mock.patch.object(headset_tabs, "build_sound_tab", lambda *a: got.append(a) or QWidget()):
+            w = headset_tabs.build_headset_settings(None, mock.MagicMock(), object(), object(), lambda: calls.append(1))
+        self.addCleanup(w.deleteLater)
+        got[0][2]()
+        self.assertEqual(calls, [1])
+
     def test_rows_and_options(self):
         tabs = self.build()
         self.assertEqual([b.text() for b in tabs.groups["sidetone"].buttons()], ["Off", "1", "2", "3", "4", "5", "6"])

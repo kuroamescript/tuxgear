@@ -66,6 +66,11 @@ QPushButton[option="true"]:focus {{ padding: 5px {CONTROL_PAD_X - 1}px; }}
 QPushButton[option="true"]:checked {{ background: {ACCENT_TINT}; border-color: {ACCENT}; }}
 QPushButton[option="true"]:checked:disabled {{ background: {RAISED}; border-color: {DISABLED}; }}
 
+QPushButton#link {{ background: transparent; border: none; color: {ACCENT}; padding: 2px 0; min-height: 0;
+                   text-decoration: underline; }}
+QPushButton#link:hover {{ background: transparent; }}
+QPushButton#link:focus {{ border: 1px solid {ACCENT}; padding: 1px 0; border-radius: 4px; }}
+
 QComboBox, QSpinBox, QLineEdit {{ background: {RAISED}; color: {TEXT}; border: 1px solid {BORDER};
                                  border-radius: 8px; padding: 5px 10px; min-height: 20px;
                                  selection-background-color: {ACCENT_TINT}; selection-color: {TEXT}; }}

@@ -939,7 +939,7 @@ class WindowTest(unittest.TestCase):
     def test_audio_tab_comes_first_in_the_a50x_column_while_sound_is_available(self):
         w = self.audio_window()
         headset, mouse = w.columns()
-        self.assertEqual(self.tab_texts(headset.tabs), ["Sound", "Equalizer", "Microphone", "Lighting"])
+        self.assertEqual(self.tab_texts(headset.tabs), ["Sound", "Microphone", "Lighting"])
         self.assertNotIn("Sound", self.tab_texts(mouse.tabs))
         tabs = headset.tabs
         self.sound.set_gain(0, 1.0)  # a new state with the same outputs keeps the column
@@ -950,9 +950,9 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(self.tab_texts(w.columns()[0].tabs), ["Microphone", "Lighting"])
         self.audio.tools.add("pactl")
         refreshed(self.app, self.sound)
-        self.assertEqual(self.tab_texts(w.columns()[0].tabs), ["Sound", "Equalizer", "Microphone", "Lighting"])
+        self.assertEqual(self.tab_texts(w.columns()[0].tabs), ["Sound", "Microphone", "Lighting"])
         self.discover_bases([])  # the base is gone, the sound still works
-        self.assertEqual(self.tab_texts(w.columns()[0].tabs), ["Sound", "Equalizer"])
+        self.assertEqual(self.tab_texts(w.columns()[0].tabs), ["Sound"])
         self.assertNotIn("Sound", self.tab_texts(w.columns()[1].tabs))
 
     def test_a_changed_profile_list_rebuilds_the_surround_row(self):
@@ -970,7 +970,7 @@ class WindowTest(unittest.TestCase):
         tab, chain = tabs.sound_tab, self.tab_stops(w)
         outputs = [b for b in tab.outputs.buttons() if b in chain]  # an exclusive group is one Tab stop or more
         self.assertTrue(outputs)
-        expected = [w.nav, *outputs, tab.preset_box, tab.preamp, *tab.bands]
+        expected = [w.nav, *outputs, tab.presets.checkedButton()]
         self.assertEqual(chain[:len(expected)], expected)
 
     def test_audio_column_not_clipped_under_both_styles(self):
