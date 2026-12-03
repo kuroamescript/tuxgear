@@ -4,7 +4,7 @@ Show the battery levels of Logitech devices on Linux.
 
 Linux has no G Hub. The kernel and Solaar already cover many HID++ devices, but there is no single place to see how much charge your Logitech mice, keyboards and headsets have left. TuxGear collects them in one window, one tray icon and one command line tool. For Logitech HID++ mice it also lets you change DPI, lift-off distance and analog button settings, and keep them in profiles. For the A50 X headset it sets the sidetone, the microphone noise filter and the brightness of the base station.
 
-![The TuxGear window: an A50 X headset and a PRO X2 SUPERSTRIKE mouse side by side, with battery, status and their settings](.github/screenshot.png)
+![The TuxGear window: the devices in a sidebar, and the page of an A50 X headset with its battery and its sound, microphone and lighting settings](.github/screenshot.png)
 
 ## Install
 
@@ -37,30 +37,33 @@ tuxgear --version       # print the version
 
 `tuxgear app` and `tuxgear tray` share one running instance: starting either one again brings the existing window to the front instead of starting a second copy. If a TuxGear tray from an older version is still running, quit it from its menu and start it again.
 
-The window has its own dark look, the same on every desktop; it does not take the colours of your desktop theme. It shows every found device side by side with its name, a small battery with the percent, status, verification level, source and USB ID; headsets and mice also get a drawing of their kind. A device without a battery value gets a hint for the next step. More devices than fit scroll with the mouse wheel or PageUp, PageDown, Home and End. Closing the window hides it and the tray keeps running; "Quit" in the tray menu exits. The installer can add an application menu entry that runs `tuxgear app`; autostart still starts only the tray.
+The window has its own dark look, the same on every desktop; it does not take the colours of your desktop theme. The sidebar lists every found device with its name and battery percent; a headset or mouse also gets a small icon. Pick a device to open its page: a card with its name, status and battery, then its settings as plain sections. A device without a battery value gets a hint for the next step. "Search again" at the bottom of the sidebar reads the devices again, and "Settings" opens the settings page.
 
-`--experimental` (and the matching tray option, and the same switch on the Settings page) turns on experimental drivers. This version ships no experimental battery drivers. It does allow changing settings on mice that are not verified yet. Set `TUXGEAR_DEBUG=1` to print a debug log, for example when a device shows "no response".
+At the bottom of each device page, "Technical details" is closed at first. Open it for the verification level, the source, the USB ID and, for mice, whether the settings are verified and the report rate. Closing the window hides it and the tray keeps running; "Quit" in the tray menu exits. The installer can add an application menu entry that runs `tuxgear app`; autostart still starts only the tray.
+
+`--experimental` (and the matching tray option, and "Allow changes on untested devices" on the Settings page) allows changing settings on devices that were not tested yet. This version ships no experimental battery drivers. Set `TUXGEAR_DEBUG=1` to print a debug log, for example when a device shows "no response".
 
 ## Mouse settings and profiles
 
-The window has a sidebar with Overview, Profiles and Settings. The Overview shows one column per device. A mouse with adjustable settings has two tabs under its card:
+The page of a mouse with adjustable settings has a profile row and two sections:
 
-- DPI: up to five DPI stages (pick, add, remove, or change the value of the selected stage) and the lift-off distance (medium or high). The report rate is shown but not changed.
-- Analog buttons: actuation point, rapid trigger and haptics, for mice that have them.
+- Profile: the profile that is active. Pick another to apply it. The "⋯" menu next to it has "New profile" (from the mouse's current values) and the submenus "Rename", "Duplicate" and "Delete", each listing your saved profiles.
+- Sensitivity (DPI): up to five DPI stages (pick, add, remove, or change the value of the selected stage) and the lift-off height (medium or high). The report rate is shown under "Technical details" and not changed.
+- Buttons: actuation point, rapid trigger and haptics of the left and right button, for mice that have them.
 
-Until a mouse is verified (the PRO X2 SUPERSTRIKE is), changing settings needs "Experimental drivers". The [supported devices](#supported-devices) table lists the verified ones.
+On a mouse that was not tested, a note says so and changes are blocked until you press "Allow changes". That turns on "Allow changes on untested devices" from the Settings page. The [supported devices](#supported-devices) table lists the verified ones.
 
-Profiles are named sets of these settings, one list per mouse. The Profiles page creates a profile from the mouse's current values, renames, duplicates, deletes and activates profiles. "Mouse profile" is always the first entry. It means the mouse's own stored settings and is the way back: activating it, or deleting the active profile, returns the mouse to its own stored settings (onboard profile 1, with the analog button values it had when TuxGear first saw it). Profiles are stored in `~/.config/tuxgear/profiles.json`. A damaged file is never overwritten.
+Profiles are named sets of these settings, one list per mouse. "Mouse profile" is always the first entry. It means the mouse's own stored settings and is the way back: picking it, or deleting the active profile, returns the mouse to its own stored settings (onboard profile 1, with the analog button values it had when TuxGear first saw it). Profiles are stored in `~/.config/tuxgear/profiles.json`. A damaged file is never overwritten.
 
-Settings you apply live in the mouse's working memory and are lost when the mouse is switched off. With "Apply the profile when the mouse connects" turned on (Settings page), TuxGear applies the saved profile again each time the mouse connects. Without TuxGear the mouse uses its own stored profile.
+Settings you apply live in the mouse's working memory and are lost when the mouse is switched off. With "Load the saved profile when the mouse connects" turned on (Settings page), TuxGear applies the saved profile again each time the mouse connects. Without TuxGear the mouse uses its own stored profile.
 
 If Solaar runs at the same time, it resets the mouse to its own values when the mouse connects, so the two fight over the settings. The Settings page warns when it sees Solaar running.
 
 ## Headset settings
 
-The A50 X column has two tabs under its card:
+The A50 X page has these sections for the base station (the sound section is described under [Sound](#sound)):
 
-- Microphone: the sidetone (what you hear of your own voice), Off or 1 to 6, and the noise filter, Off, Night, Home or Tournament.
+- Microphone: "Hear your own voice" (the sidetone), Off or 1 to 6, and the noise filter, Off, Night, Home or Tournament.
 - Lighting: the brightness of the base station, Off, 25 %, 50 %, 75 % or 100 %.
 
 TuxGear sends a value only when you click an option. It never sends a setting in the background or at start. The base station keeps the sidetone and the brightness itself, also after you switch the headset off and after you unplug the base.
@@ -71,14 +74,12 @@ The noise filter levels come from the A50 Gen 5, which uses the same commands. T
 
 ## Sound
 
-For the A50 X, TuxGear adds an Audio tab under the headset's card and an Audio page in the sidebar. Both show up only when the A50 X is found, its Game channel exists, and `pw-cli`, `pw-dump`, `pactl` and `systemctl` are installed.
-
-The Audio tab:
+For the A50 X, the "Sound" section is the first one on the headset's page. It shows up only when the A50 X is found, its Game channel exists, and `pw-cli`, `pw-dump`, `pactl` and `systemctl` are installed.
 
 - Surround: one button per surround profile, "EQ only" (the equalizer without surround) and "Off" (the Game channel as it is).
-- Equalizer: a preset (Neutral, Game, Movie, Music, Voice, Bass), the preamp (-15 to +3 dB) and ten bands from 32 Hz to 16 kHz (-12 to +12 dB). A change is heard when you let go of the slider. Moving a slider makes the preset "Custom".
+- Equalizer: a preset (Neutral, Game, Movie, Music, Voice, Bass) or "Own values". The preamp (-15 to +3 dB) and the ten bands from 32 Hz to 16 kHz (-12 to +12 dB) show only for "Own values". A change is heard when you let go of the slider. Moving a slider switches to "Own values".
 
-The Audio page:
+"Set up surround", below the surround buttons, opens a window with the rest:
 
 - Surround profiles: a name (up to 32 characters) and a WAV file of your own. The file must be a 14-channel HeSuVi file. TuxGear checks it and says why when it cannot use it, also when the file has gone missing later.
 - Exceptions: programs that keep their output when you switch the surround output. Discord is on the list by default.
@@ -127,8 +128,8 @@ Is your device missing or shows a wrong value? Run `tuxgear probe` and paste its
 - Devices that are switched off or out of range show "no response".
 - Mouse settings only work on Logitech HID++ mice. The report rate is shown but not changed, because the tested mouse accepted the command without changing the rate. Lift-off offers medium and high only.
 - Headset settings cannot be read back from the base station, so the window may differ from the real value if you changed it elsewhere.
-- Mouse settings are lost when the mouse is switched off. TuxGear applies them again on the next connect, but only while it is running, "Apply the profile when the mouse connects" is on, a saved profile is active, and the mouse is verified or "Experimental drivers" is on.
-- Sound works only on the A50 X Game channel, with PipeWire. Without `pw-cli`, `pw-dump`, `pactl` or `systemctl` the Audio tab and page are hidden.
+- Mouse settings are lost when the mouse is switched off. TuxGear applies them again on the next connect, but only while it is running, "Load the saved profile when the mouse connects" is on, a saved profile is active, and the mouse is verified or "Allow changes on untested devices" is on.
+- Sound works only on the A50 X Game channel, with PipeWire. Without `pw-cli`, `pw-dump`, `pactl` or `systemctl` the Sound section is hidden.
 - Changing the surround profiles needs a PipeWire restart, which cuts Discord's audio until you restart Discord.
 - TuxGear does not remap buttons or record macros. The PRO X2 SUPERSTRIKE has no HID++ feature to remap its own buttons, so this has to happen in the Linux input system: use [input-remapper](https://github.com/sezanzeb/input-remapper). TuxGear does not touch the input devices that input-remapper uses.
 
