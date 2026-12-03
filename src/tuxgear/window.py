@@ -435,6 +435,10 @@ class MainWindow(QMainWindow):
         # Settings), and Tab into the list does not make the first device current.
         self.nav.setCurrentIndex(self.nav.model().index(row, 0))
         self.nav.blockSignals(False)
+        if self.nav.property("noCurrent") != (row < 0):  # no entry to draw the focus ring on: the list draws it
+            self.nav.setProperty("noCurrent", row < 0)
+            self.nav.style().unpolish(self.nav)
+            self.nav.style().polish(self.nav)
         self._page_header.setVisible(settings)
         bold(self.settings_button, settings)
         for i in range(self.nav.count()):

@@ -209,6 +209,32 @@ class WindowTest(unittest.TestCase):
         self.assertIs(w.current_page(), w.device_pages()[0])
         self.assertFalse(w.settings_button.isChecked())
 
+    def test_focus_ring_on_the_list_while_settings_is_open(self):
+        from PyQt6.QtGui import QColor
+        from tuxgear import theme
+        app = self.app
+        before = (app.style().name(), app.font(), app.palette(), app.styleSheet())
+        self.addCleanup(lambda: (app.setStyleSheet(before[3]), app.setPalette(before[2]), app.setFont(before[1]),
+                                 QApplication.setStyle(before[0])))
+        theme.apply(app)
+        w, _ = self.mouse_window()
+        w.activateWindow()
+        self.assertTrue(QTest.qWaitForWindowActive(w))
+        w.settings_button.click()
+        w.settings_button.setFocus()
+        top = (w.nav.width() // 2, 0)  # the middle of the list's top edge, where its ring is straight
+        colour = lambda: QColor(w.nav.grab().toImage().pixel(*top)).name()
+        unfocused = colour()
+        QTest.keyClick(w.settings_button, Qt.Key.Key_Tab)  # round to the list: no entry is current
+        self.assertIs(QApplication.focusWidget(), w.nav)
+        self.assertTrue(w.nav.property("noCurrent"))
+        self.assertEqual(colour(), theme.ACCENT.lower())  # the list itself shows where the focus is
+        self.assertNotEqual(unfocused, theme.ACCENT.lower())
+        QTest.keyClick(w.nav, Qt.Key.Key_Down)  # an arrow key picks a device, whose entry draws the ring
+        self.assertIs(w.current_page(), w.device_pages()[0])
+        self.assertFalse(w.nav.property("noCurrent"))
+        self.assertEqual(colour(), unfocused)  # no second ring around the list
+
     def space_above(self, settings, heading):
         """The extra space right above a section heading of `settings` (0 without a spacer)."""
         box = settings.layout()

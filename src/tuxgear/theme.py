@@ -31,6 +31,7 @@ SECTION_GAP = 8  # extra space above a section heading that follows another sect
 # A sidebar entry (device item or button): margin, border and padding around its content.
 NAV_MARGIN, NAV_BORDER, NAV_PAD_Y, NAV_PAD_X = 2, 2, 8, 10
 NAV_INSET = NAV_MARGIN + NAV_BORDER + NAV_PAD_Y  # above and below a device entry inside its item
+NAV_RING = 2  # the device list's own focus ring, while no entry is current; reserved so nothing moves
 # Chevrons for combo and spin boxes, drawn in MUTED and DISABLED: a styled drop-down gets no arrow from Fusion.
 ASSETS = (Path(__file__).parent / "assets").as_posix()
 
@@ -40,8 +41,10 @@ QToolTip {{ background: {RAISED}; color: {TEXT}; border: 1px solid {BORDER}; pad
 #sidebar {{ background: {SIDEBAR}; border-right: 1px solid {BORDER}; }}
 #wordmark {{ font-size: 20px; font-weight: 600; }}
 #tagline, #version {{ color: {MUTED}; font-size: {SMALL_PX}px; }}
-QListWidget#nav {{ background: transparent; border: none; outline: none; padding: 0; }}
-QListWidget#nav::item {{ color: {TEXT}; padding: {NAV_PAD_Y}px {NAV_PAD_X}px; margin: {NAV_MARGIN}px 0;
+QListWidget#nav {{ background: transparent; border: {NAV_RING}px solid transparent; border-radius: 8px;
+                   outline: none; padding: 0; }}
+QListWidget#nav[noCurrent="true"]:focus {{ border-color: {ACCENT}; }}
+QListWidget#nav::item {{ color: {TEXT}; padding: {NAV_PAD_Y}px {NAV_PAD_X - NAV_RING}px; margin: {NAV_MARGIN}px 0;
                         border: {NAV_BORDER}px solid transparent; border-radius: 8px; }}
 QListWidget#nav::item:hover {{ background: {RAISED}; }}
 QListWidget#nav::item:selected {{ background: {ACCENT_TINT}; color: {TEXT}; }}
