@@ -132,8 +132,10 @@ def main() -> int:
                        Battery(15, False, True))
     w, mice = build("both", readings=(headset_reading(), mouse_reading(), keyboard), mouse=state())
     shot(w, "headset")
+    w.resize(1280, 600)  # at 900 the whole page fits: lower, it scrolls and the Microphone section comes up
     scroll_down(w)
     shot(w, "headset-microphone")
+    w.resize(1280, 900)
     presets = w.device_pages()[0].settings.sound_tab.presets
     presets.button(len(presets.buttons()) - 1).click()
     w.pages.currentWidget().verticalScrollBar().setValue(0)

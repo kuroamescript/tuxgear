@@ -124,17 +124,6 @@ QSlider::handle:vertical {{ height: 16px; margin: 0 -4px; border-radius: 8px; ba
 QSlider::sub-page:disabled, QSlider::add-page:vertical:disabled {{ background: {BORDER}; }}
 QSlider::handle:disabled {{ background: {DISABLED}; }}
 
-QTabWidget::pane {{ border: none; border-top: 1px solid {BORDER}; }}
-QTabBar {{ qproperty-drawBase: 0; }}
-QTabBar::tab {{ background: transparent; color: {MUTED}; padding: 7px 14px; margin-right: 4px;
-               border: 2px solid transparent; border-bottom: 2px solid transparent;
-               border-top-left-radius: 8px; border-top-right-radius: 8px; }}
-QTabBar::tab:hover {{ background: {RAISED}; color: {TEXT}; }}
-QTabBar::tab:selected {{ background: {ACCENT_TINT}; color: {TEXT}; border-bottom-color: {ACCENT}; }}
-QTabBar::tab:focus {{ border-color: {ACCENT}; }}
-QTabBar::tab:disabled {{ color: {DISABLED}; }}
-QTabBar::tab:selected:disabled {{ background: {RAISED}; border-bottom-color: {DISABLED}; }}
-
 QGroupBox {{ background: {SURFACE}; border: 1px solid {BORDER}; border-radius: 10px; margin-top: 28px;
             padding: 8px 12px 12px 12px; font-size: {SECTION_PX}px; font-weight: 600; }}
 QGroupBox::title {{ subcontrol-origin: margin; subcontrol-position: top left; left: 2px; padding: 0 0 6px 0; }}
