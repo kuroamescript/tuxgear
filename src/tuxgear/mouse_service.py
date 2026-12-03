@@ -468,10 +468,10 @@ class MouseService(QObject):
         if state is None:
             return
         if key == "dpi":
-            setting = tr("DPI and lift-off distance")
+            setting = tr("DPI and lift-off height")
         else:
             b = key[1]
-            setting = (tr("Left button"), tr("Right button"))[b] if 0 <= b < 2 else tr("Analog buttons")
+            setting = (tr("Left button"), tr("Right button"))[b] if 0 <= b < 2 else tr("Buttons")
         base = self._wanted.get(uid) or self.store.active(uid)
         own = base is None
         if own:  # "Mouse profile" is active: the edit starts an own profile from the current values

@@ -418,7 +418,7 @@ class MouseTabsTest(unittest.TestCase):
         tabs = self.build()
         self.mice.problem.emit("OTHER", "not for this mouse")
         self.assertNotIn("not for this mouse", self.visible_texts(tabs))
-        self.mice.problem.emit(UID, "DPI and lift-off distance: the mouse reports 800 DPI.")
+        self.mice.problem.emit(UID, "DPI and lift-off height: the mouse reports 800 DPI.")
         self.mice.problem.emit(UID, "The mouse did not answer.")
         line = next(l for l in tabs.findChildren(QLabel) if l.isVisibleTo(tabs) and "did not answer" in l.text())
         self.assertTrue(line.wordWrap())

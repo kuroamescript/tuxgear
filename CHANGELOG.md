@@ -12,7 +12,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - A headset page has "Sound", "Microphone" and "Lighting". Surround profiles, exceptions and the audio restart moved into a window that "Set up surround" opens.
 - Equalizer presets are options like the others. The preamp and the ten bands show only for "Own values".
 - Settings that only a developer needs (verification level, source, USB ID, report rate) are under "Technical details", closed at first, at the bottom of each device page.
-- Plainer labels: "Hear your own voice" for the sidetone, "Allow changes on untested devices" for "Experimental drivers" (also in the tray menu), and "Load the saved profile when the mouse connects". A device that was not tested shows a note with an "Allow changes" button.
+- Plainer labels: "Hear your own voice" for the sidetone, "Allow changes on untested devices" for "Experimental drivers" (also in the tray menu), and "Load the saved profile when the mouse connects". A device that was not tested shows a note with an "Allow changes" button. Problem lines use the same words, for example "lift-off height" and "Buttons".
 
 ## [0.1.0] - 2026-12-02
 

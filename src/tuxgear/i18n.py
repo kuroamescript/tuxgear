@@ -43,10 +43,10 @@ STRINGS: dict[str, str] = {
     "Host mode": "Host-Modus",
     "host mode": "Host-Modus",
     "{mode}, onboard profile {n}": "{mode}, Onboard-Profil {n}",
-    "DPI and lift-off distance": "DPI und Lift-off-Distanz",
+    "DPI and lift-off height": "DPI und Abhebehöhe",
     "Left button": "Linke Taste",
     "Right button": "Rechte Taste",
-    "{x} DPI, lift-off {lod}": "{x} DPI, Lift-off {lod}",
+    "{x} DPI, lift-off height {lod}": "{x} DPI, Abhebehöhe {lod}",
     "actuation {a}, rapid trigger {r}, haptics {h}": "Auslösepunkt {a}, Rapid Trigger {r}, Haptik {h}",
     "{setting}: the mouse reports {value}.": "{setting}: Die Maus meldet {value}.",
     "{setting}: the mouse refused the value (HID++ error 0x{code:02X}).":
@@ -54,7 +54,6 @@ STRINGS: dict[str, str] = {
     "{setting}: the mouse does not support this value.": "{setting}: Die Maus unterstützt diesen Wert nicht.",
     "The mouse did not answer.": "Die Maus hat nicht geantwortet.",
     "The mouse is not reachable ({error}).": "Die Maus ist nicht erreichbar ({error}).",
-    "Analog buttons": "Analog-Tasten",
     "{setting}: the mouse could not be read (HID++ error 0x{code:02X}).":
         "{setting}: Die Maus konnte nicht gelesen werden (HID++-Fehler 0x{code:02X}).",
     "Own profile": "Eigenes Profil",

@@ -344,7 +344,7 @@ class MouseServiceTest(unittest.TestCase):
         svc = self.service()
         self.discovered(svc)
         svc.set_lod(UID, 0)
-        self.assertEqual(self.got["problem"], [(UID, "DPI and lift-off distance: the mouse does not support this value.")])
+        self.assertEqual(self.got["problem"], [(UID, "DPI and lift-off height: the mouse does not support this value.")])
         svc.set_lod(UID, 2)
         svc.set_analog(UID, 1, Analog(8, 4, 1))
         self.wait_for(lambda: self.store.active(UID).analog[1] == Analog(8, 4, 1) and self.store.active(UID).lod == 2)

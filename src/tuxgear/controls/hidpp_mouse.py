@@ -237,7 +237,7 @@ def lod_name(lod: int) -> str:
 
 def dpi_text(v: tuple[int, int, int | None]) -> str:
     x = v[0] if v[0] == v[1] else f"{v[0]}x{v[1]}"
-    return f"{x} DPI" if v[2] is None else tr("{x} DPI, lift-off {lod}").format(x=x, lod=lod_name(v[2]))
+    return f"{x} DPI" if v[2] is None else tr("{x} DPI, lift-off height {lod}").format(x=x, lod=lod_name(v[2]))
 
 
 def analog_text(v: Analog) -> str:
@@ -278,7 +278,7 @@ def apply_profile(link: MouseLink, p: Profile) -> list[str]:
     try:
         if not attempt(problems, tr("Host mode"), lambda: set_host(link), _mode_text):
             return problems  # onboard mode rejects every other write
-        attempt(problems, tr("DPI and lift-off distance"), lambda: write_dpi(link, dpi, p.lod),
+        attempt(problems, tr("DPI and lift-off height"), lambda: write_dpi(link, dpi, p.lod),
                 lambda v: dpi_text(v))
         # The report rate is not written: the measured mouse acknowledges 0x8061 fn 3 but keeps its rate.
         try:
@@ -286,7 +286,7 @@ def apply_profile(link: MouseLink, p: Profile) -> list[str]:
         except HidppError as e:
             buttons = 0
             problems.append(tr("{setting}: the mouse could not be read (HID++ error 0x{code:02X}).")
-                            .format(setting=tr("Analog buttons"), code=e.code))
+                            .format(setting=tr("Buttons"), code=e.code))
         for i, (value, setting) in enumerate(zip(p.analog[:buttons], (tr("Left button"), tr("Right button")))):
             attempt(problems, setting, lambda: write_analog(link, i, value), analog_text)
     except NoAnswer:

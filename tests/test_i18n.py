@@ -19,12 +19,16 @@ class I18nTest(unittest.TestCase):
         self.assertEqual(sorted(k for k in keys if k not in STRINGS), [])
 
     def test_old_wording_is_gone(self):
-        # the window, the tray and the mouse lines say "Allow changes on untested devices" and "Search again"
+        # the window, the tray and the mouse lines say "Allow changes on untested devices" and "Search again", and
+        # the problem lines use the labels' words ("Abhebehöhe", "Tasten")
         for english, german in STRINGS.items():
             self.assertNotIn("Experimental drivers", english)
             self.assertNotIn("Experimentelle Treiber", german)
             self.assertNotEqual(english, "Refresh")
             self.assertNotIn("Aktualisieren", german)
+            self.assertNotIn("Lift-off", german)
+            self.assertNotIn("Analog-Tasten", german)
+            self.assertNotIn("Analog buttons", english)
         self.assertEqual(tr('Changing settings on this mouse needs "Allow changes on untested devices".', "de"),
                          "Zum Ändern der Einstellungen dieser Maus „Ungetestete Geräte ändern erlauben“ einschalten.")
 

@@ -383,15 +383,15 @@ class ApplyProfileTest(unittest.TestCase):
     def test_apply_profile_reports_mismatch_instead_of_hiding_it(self):
         self.fake.max_dpi = 1000
         problems = hm.apply_profile(self.link, profile())
-        self.assertEqual(problems, ["DPI and lift-off distance: the mouse reports 1000 DPI, lift-off medium."])
+        self.assertEqual(problems, ["DPI and lift-off height: the mouse reports 1000 DPI, lift-off height medium."])
         self.assertEqual(self.fake.analog[0][:3], [6, 3, 4])  # the other settings were still written
         with mock.patch.dict("os.environ", {"LC_ALL": "de_DE.UTF-8"}):
             (line,) = hm.apply_profile(self.link, profile())
-        self.assertEqual(line, "DPI und Lift-off-Distanz: Die Maus meldet 1000 DPI, Lift-off mittel.")
+        self.assertEqual(line, "DPI und Abhebehöhe: Die Maus meldet 1000 DPI, Abhebehöhe mittel.")
 
     def test_apply_profile_reports_rejected_and_unsupported_values(self):
         problems = hm.apply_profile(self.link, profile(lod=0, analog=(Analog(99, 0, 0), Analog(7, 1, 2))))
-        self.assertEqual(problems, ["DPI and lift-off distance: the mouse does not support this value.",
+        self.assertEqual(problems, ["DPI and lift-off height: the mouse does not support this value.",
                                     "Left button: the mouse does not support this value."])
         self.assertEqual(self.fake.analog[1][:3], [7, 1, 2])
         self.fake.reject_on = {(0x1B0C, 1): 0x02}
@@ -419,7 +419,7 @@ class ApplyProfileTest(unittest.TestCase):
     def test_apply_profile_without_lod_support_reports_dpi_only(self):
         self.fake.lod_supported, self.fake.max_dpi = False, 1000
         self.assertEqual(hm.apply_profile(self.link, profile()),
-                         ["DPI and lift-off distance: the mouse reports 1000 DPI."])
+                         ["DPI and lift-off height: the mouse reports 1000 DPI."])
         self.fake.max_dpi = 30000
         self.assertEqual(hm.apply_profile(self.link, profile()), [])
         self.assertEqual(self.fake.lod, 0)
@@ -427,7 +427,7 @@ class ApplyProfileTest(unittest.TestCase):
     def test_apply_profile_turns_a_failing_analog_caps_read_into_a_line(self):
         self.fake.reject_on = {(0x1B0C, 0): 0x08}
         self.assertEqual(hm.apply_profile(self.link, profile()),
-                         ["Analog buttons: the mouse could not be read (HID++ error 0x08)."])
+                         ["Buttons: the mouse could not be read (HID++ error 0x08)."])
         self.assertEqual(self.fake.dpi, (1600, 1600))
         self.assertNotIn((0x1B0C, 1), self.fake.pairs())
         self.fake.reject_on, self.fake.silent_on = {}, {(0x1B0C, 0)}
