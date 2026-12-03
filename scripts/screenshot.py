@@ -38,7 +38,9 @@ def main() -> int:
     os.environ["LC_ALL"] = "de_DE.UTF-8" if args.lang == "de" else "en_US.UTF-8"
     args.outdir.mkdir(parents=True, exist_ok=True)
 
+    from PyQt6.QtCore import Qt
     from PyQt6.QtGui import QIcon
+    from PyQt6.QtTest import QTest
     from PyQt6.QtWidgets import QApplication
 
     app = QApplication(sys.argv[:1])
@@ -71,7 +73,7 @@ def main() -> int:
     def mouse_reading(percent=98) -> Reading:
         return Reading(REF.name, 0x046D, 0xC54D, Tier.VERIFIED, "hidpp", "ok", Battery(percent, False, False))
 
-    def build(name: str, *, readings=(), mouse=None, base=True, sound=True, size=(1440, 900)):
+    def build(name: str, *, readings=(), mouse=None, base=True, sound=True, size=(1280, 900)):
         """A window with fake services; returns it with its fakes after the first state arrived."""
         store = ProfileStore(Path(tmp.name) / name / "profiles.json")
         store.path.parent.mkdir()
@@ -105,33 +107,61 @@ def main() -> int:
         if sound_svc is not None:
             refreshed(app, sound_svc)
         settle()
+        w._keep = (mice, headsets, sound_svc, scan)
         return w, mice
 
-    def shot(w, name: str) -> None:
+    def pick(w, row: int) -> None:
+        """A real click on a sidebar entry, so the focus goes where a user's click puts it."""
+        w.activateWindow()
+        QTest.qWaitForWindowActive(w)
+        rect = w.nav.visualItemRect(w.nav.item(row))
+        QTest.mouseClick(w.nav.viewport(), Qt.MouseButton.LeftButton, pos=rect.center())
+
+    def scroll_down(w) -> None:
+        settle()  # a just opened section grows the page first
+        bar = w.pages.currentWidget().verticalScrollBar()
+        bar.setValue(bar.maximum())
+
+    def shot(widget, name: str) -> None:
         settle()
         path = args.outdir / f"{name}.png"
-        w.grab().save(str(path))
+        widget.grab().save(str(path))
         print(path)
 
-    both = (headset_reading(), mouse_reading())
-    w, mice = build("both", readings=both, mouse=state())
-    headset, mouse = w.columns()
-    shot(w, "overview")
-    headset.tabs.setCurrentIndex(1)
+    keyboard = Reading("Logitech Keyboard K850", 0x046D, 0xB350, Tier.REPORTED, "kernel", "ok",
+                       Battery(15, False, True))
+    w, mice = build("both", readings=(headset_reading(), mouse_reading(), keyboard), mouse=state())
+    shot(w, "headset")
+    scroll_down(w)
     shot(w, "headset-microphone")
-    headset.tabs.setCurrentIndex(2)
-    shot(w, "headset-lighting")
-    headset.tabs.setCurrentIndex(0)
-    mouse.tabs.setCurrentIndex(1)
-    shot(w, "mouse-analog")
-    mouse.tabs.setCurrentIndex(0)
-    for text, page in ((window.tr("Profiles"), "profiles"), (window.tr("Settings"), "settings"),
-                       (window.tr("Audio"), "audio")):
-        w.nav.setCurrentRow(next(i for i in range(w.nav.count()) if w.nav.item(i).text() == text))
-        shot(w, page)
-    w.nav.setCurrentRow(0)
-    w.resize(1280, 720)
-    shot(w, "overview-1280x720")
+    presets = w.device_pages()[0].settings.sound_tab.presets
+    presets.button(len(presets.buttons()) - 1).click()
+    w.pages.currentWidget().verticalScrollBar().setValue(0)
+    shot(w, "headset-own-values")
+    w.show_surround_setup()
+    shot(w.surround_dialog, "surround-dialog")
+    w.surround_dialog.hide()
+    pick(w, 1)
+    shot(w, "mouse")
+    w.current_page().details_button.click()
+    scroll_down(w)
+    shot(w, "mouse-details")
+    pick(w, 2)
+    shot(w, "keyboard-low")
+    w.activateWindow()
+    QTest.qWaitForWindowActive(w)
+    QTest.mouseClick(w.settings_button, Qt.MouseButton.LeftButton)
+    shot(w, "settings")
+    w.nav.setCurrentRow(1)
+    w.resize(window.MIN_WIDTH, window.MIN_HEIGHT)
+    shot(w, "mouse-min")
+
+    long = ("Logitech Very Long Wireless Device Name " * 4)[:120]
+    w, _ = build("untested", readings=(Reading(long, 0x046D, 1, Tier.REPORTED, "kernel", "ok",
+                                               Battery(60, False, False)), mouse_reading(100)),
+                 mouse=state(writable=False), sound=False, base=False)
+    pick(w, 1)
+    shot(w, "mouse-untested")
 
     w, _ = build("empty", base=False, sound=False)
     shot(w, "empty")
@@ -139,12 +169,6 @@ def main() -> int:
     shot(w, "loading")
     w.show_error("[Errno 5] Input/output error")
     shot(w, "scan-failed")
-
-    w, mice = build("error", readings=(headset_reading(15, False), mouse_reading(64)), mouse=state(answering=False),
-                    sound=False)
-    mice.problem.emit(REF.unit_id, window.tr("The mouse did not answer."))
-    w.show_error("[Errno 5] Input/output error")
-    shot(w, "error-and-mouse-not-answering")
 
     keep.run()
     return 0
