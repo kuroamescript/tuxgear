@@ -178,9 +178,14 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(w.settings_button.font().weight(), QFont.Weight.Normal)
         self.assertFalse(w.page_title.isVisible())
         w.settings_button.click()
-        w.settings_button.click()  # again: back to the device shown before
+        w.settings_button.click()  # again: Settings stays, the button is not a toggle
+        self.assertIs(w.current_page(), w.settings_page)
+        self.assertTrue(w.settings_button.isChecked())
+        with mock.patch.object(w.service, "refresh"):
+            w.search_button.click()  # back to the device shown before
         self.assertIs(w.current_page(), w.device_pages()[0])
         self.assertEqual(w.nav.currentRow(), 0)
+        self.assertFalse(w.settings_button.isChecked())
         self.assertEqual(w.settings_button.cursor().shape(), Qt.CursorShape.PointingHandCursor)
         self.assertEqual(w.settings_button.accessibleName(), "Settings")
         os.environ["LC_ALL"] = "de_DE.UTF-8"
@@ -189,6 +194,34 @@ class WindowTest(unittest.TestCase):
         w.settings_button.click()
         self.assertEqual((w.page_title.text(), w.page_line.text()),
                          ("Einstellungen", "Was TuxGear ändern darf und wann dein Profil geladen wird."))
+
+    def test_settings_is_not_a_toggle(self):
+        w, _ = self.mouse_window()
+        self.select(w, 1)
+        # A real double click: press and release, then the double click (a second press for a button), release.
+        QTest.mouseClick(w.settings_button, Qt.MouseButton.LeftButton)
+        QTest.mouseDClick(w.settings_button, Qt.MouseButton.LeftButton)
+        QTest.mouseRelease(w.settings_button, Qt.MouseButton.LeftButton)
+        self.assertIs(w.current_page(), w.settings_page)
+        self.assertTrue(w.settings_button.isChecked())
+        rect = w.nav.visualItemRect(w.nav.item(1))
+        QTest.mouseClick(w.nav.viewport(), Qt.MouseButton.LeftButton, pos=rect.center())  # a device leaves Settings
+        self.assertIs(w.current_page(), w.device_pages()[1])
+        self.assertFalse(w.settings_button.isChecked())
+        w.settings_button.click()
+        with mock.patch.object(w.service, "refresh") as refresh:
+            w.search_button.click()  # so does Search again: back to the selected device
+        refresh.assert_called_once_with()
+        self.assertIs(w.current_page(), w.device_pages()[1])
+        self.assertEqual(w.nav.currentRow(), 1)
+        self.assertFalse(w.settings_button.isChecked())
+        w = self.make()
+        w.show_readings([])
+        w.settings_button.click()
+        with mock.patch.object(w.service, "refresh"):
+            w.search_button.click()  # no device: the search shows
+        self.assertEqual(self.page_text(w), "Reading devices …")
+        self.assertFalse(w.settings_button.isChecked())
 
     def test_tab_into_the_list_keeps_settings_open(self):
         w, _ = self.mouse_window()
@@ -209,21 +242,29 @@ class WindowTest(unittest.TestCase):
         self.assertIs(w.current_page(), w.device_pages()[0])
         self.assertFalse(w.settings_button.isChecked())
 
-    def test_focus_ring_on_the_list_while_settings_is_open(self):
-        from PyQt6.QtGui import QColor
+    def themed(self):
+        """TuxGear's look for this test; the app's own comes back afterwards."""
         from tuxgear import theme
         app = self.app
         before = (app.style().name(), app.font(), app.palette(), app.styleSheet())
         self.addCleanup(lambda: (app.setStyleSheet(before[3]), app.setPalette(before[2]), app.setFont(before[1]),
                                  QApplication.setStyle(before[0])))
         theme.apply(app)
+        return theme
+
+    def ring(self, w):
+        """The colour in the middle of the list's top edge, where its ring is straight."""
+        from PyQt6.QtGui import QColor
+        return QColor(w.nav.grab().toImage().pixel(w.nav.width() // 2, 0)).name()
+
+    def test_focus_ring_on_the_list_while_settings_is_open(self):
+        theme = self.themed()
         w, _ = self.mouse_window()
         w.activateWindow()
         self.assertTrue(QTest.qWaitForWindowActive(w))
         w.settings_button.click()
         w.settings_button.setFocus()
-        top = (w.nav.width() // 2, 0)  # the middle of the list's top edge, where its ring is straight
-        colour = lambda: QColor(w.nav.grab().toImage().pixel(*top)).name()
+        colour = lambda: self.ring(w)
         unfocused = colour()
         QTest.keyClick(w.settings_button, Qt.Key.Key_Tab)  # round to the list: no entry is current
         self.assertIs(QApplication.focusWidget(), w.nav)
@@ -234,6 +275,31 @@ class WindowTest(unittest.TestCase):
         self.assertIs(w.current_page(), w.device_pages()[0])
         self.assertFalse(w.nav.property("noCurrent"))
         self.assertEqual(colour(), unfocused)  # no second ring around the list
+
+    def test_an_empty_device_list_takes_no_focus_and_draws_no_ring(self):
+        theme = self.themed()
+        w = self.make()  # "Reading devices …", as at every start
+        w.resize(1100, 600)
+        w.show()
+        w.activateWindow()
+        self.assertTrue(QTest.qWaitForWindowActive(w))
+        for name, show in (("loading", lambda: None), ("empty", lambda: w.show_readings([])),
+                           ("error", lambda: w.show_error("boom"))):
+            with self.subTest(name):
+                show()
+                self.app.processEvents()
+                self.assertIsNot(QApplication.focusWidget(), w.nav)
+                self.assertEqual(w.nav.focusPolicy(), Qt.FocusPolicy.NoFocus)
+                self.assertNotIn(w.nav, self.tab_stops(w, w.search_button))
+                self.assertNotEqual(self.ring(w), theme.ACCENT.lower())
+        w.show_readings([reading()])
+        self.assertIn(w.nav, self.tab_stops(w, w.search_button))  # entries again: a Tab stop again
+        w.nav.setFocus()
+        w.show_readings([])  # the list had the focus when it emptied
+        self.assertIs(QApplication.focusWidget(), w.search_button)
+        self.assertNotEqual(self.ring(w), theme.ACCENT.lower())
+        w.show_readings([reading()])
+        self.assertEqual(w.nav.focusPolicy(), Qt.FocusPolicy.StrongFocus)
 
     def space_above(self, settings, heading):
         """The extra space right above a section heading of `settings` (0 without a spacer)."""
@@ -586,6 +652,29 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(w._scan_error.text(), "Suche fehlgeschlagen: timeout\nMit Neu suchen erneut versuchen.")
         self.assertIs(w.current_page(), w.device_pages()[0])
 
+    def test_a_failed_scan_without_devices_shows_wherever_the_error_page_is_not_shown(self):
+        w = self.make()
+        w.resize(1100, 600)
+        w.show()
+        w.show_readings([])
+        w.settings_button.click()
+        w.service.failed.emit("timeout")  # Settings open, no device: the strip says it
+        self.app.processEvents()
+        self.assertIs(w.current_page(), w.settings_page)
+        self.assertTrue(w._scan_error.isVisible())
+        self.assertEqual(w._scan_error.text(), "Scan failed: timeout\nTry again with Search again.")
+        with mock.patch.object(w.service, "refresh"):
+            w.search_button.click()  # a new search: the old failure goes
+        self.assertEqual(self.page_text(w), "Reading devices …")
+        self.assertFalse(w._scan_error.isVisible())
+        w.service.failed.emit("timeout")
+        self.assertEqual(self.page_text(w), "Scan failed: timeout\nTry again with Search again.")
+        self.assertFalse(w._scan_error.isVisible())  # the error page says it, once
+        w.settings_button.click()
+        self.assertTrue(w._scan_error.isVisible())
+        w.show_readings([])
+        self.assertFalse(w._scan_error.isVisible())
+
     def test_errors_above_pages(self):
         w, mice = self.mouse_window()
         w.service.failed.emit("timeout")
@@ -644,12 +733,7 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(texts["tagline"], "Logitech-Geräte unter Linux")
 
     def test_with_the_theme_each_page_fits_at_1280x720_and_the_smallest_size(self):
-        from tuxgear import theme
-        app = self.app
-        before = (app.style().name(), app.font(), app.palette(), app.styleSheet())
-        self.addCleanup(lambda: (app.setStyleSheet(before[3]), app.setPalette(before[2]), app.setFont(before[1]),
-                                 QApplication.setStyle(before[0])))
-        theme.apply(app)
+        self.themed()
         for lang in ("en_US.UTF-8", "de_DE.UTF-8"):
             for size in ((1280, 720), (window.MIN_WIDTH, window.MIN_HEIGHT)):
                 with self.subTest(lang=lang, size=size):
@@ -747,9 +831,13 @@ class WindowTest(unittest.TestCase):
         before = mice.store.path.read_text()
         self.answer_dialog(lambda: mice.mice.emit([]), self.type_night)
         row.actions["new"].trigger()
-        self.assertEqual(row.message.text(), f"{REF.name} was disconnected meanwhile. Nothing was changed.")
+        self.assertFalse(row.message.isVisible())  # the row goes with its page: the window says it
         self.assertEqual(mice.store.path.read_text(), before)
         self.assertTrue(wait_for(self.app, lambda: w.device_pages()[1].profile_row is None))
+        self.assertTrue(w.mouse_error.isVisible())  # still there after the page was built again
+        self.assertEqual(w.mouse_error.text(), f"{REF.name} was disconnected meanwhile. Nothing was changed.")
+        mice.mice.emit([state()])  # the mouse is back: the line is old news
+        self.assertFalse(w.mouse_error.isVisible())
 
     def test_mouse_page_has_settings_headset_without_base_header_only(self):
         # the page's own layout is in tests/test_device_page.py; here: which reading gets the mouse, and rescans
@@ -902,6 +990,22 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(w.nav.currentRow(), 1)
         self.assertIsNone(page.allow_button)
         self.assertIsNotNone(page.settings.add_button)
+
+    def test_allow_changes_by_keyboard_keeps_the_focus_on_the_rebuilt_page(self):
+        w, mice = self.mouse_window()
+        mice.mice.emit([state(writable=False)])
+        before = self.select(w, 1)
+        w.activateWindow()
+        self.assertTrue(QTest.qWaitForWindowActive(w))
+        before.allow_button.setFocus()
+        with mock.patch.object(w.service, "refresh"):
+            QTest.keyClick(before.allow_button, Qt.Key.Key_Space)
+        mice.mice.emit([state()])  # discovery after the scan: the mouse is writable, its page is built again
+        self.app.processEvents()
+        page = w.current_page()
+        self.assertIsNot(page, before)
+        self.assertIs(QApplication.focusWidget(), page.tab_chain()[0])  # not Search again
+        self.assertIs(page.tab_chain()[0], page.profile_row.combo)
 
     def test_a_rebuilt_page_keeps_its_details_open_and_its_scroll_position(self):
         w, mice = self.mouse_window(height=window.MIN_HEIGHT)

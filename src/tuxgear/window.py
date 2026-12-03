@@ -128,7 +128,7 @@ class MainWindow(QMainWindow):
         self._readings: list[Reading] = []
         self._mouse_states: list[MouseState] = []
         self._headset_states: list[HeadsetState] = []
-        self._mouse_notes: dict[str, str] = {}  # "discover" or "store" -> message
+        self._mouse_notes: dict[str | tuple[str, str], str] = {}  # "discover", "store" or ("gone", unit id) -> message
         self.setWindowTitle(tr("TuxGear"))
         self.setMinimumSize(MIN_WIDTH, MIN_HEIGHT)
 
@@ -172,7 +172,7 @@ class MainWindow(QMainWindow):
         self.search_button.clicked.connect(self._refresh)
         self.settings_button = side_button("configure", tr("Settings"))
         self.settings_button.setCheckable(True)  # shares the one mark with the device entries
-        self.settings_button.clicked.connect(self._show_selected)
+        self.settings_button.clicked.connect(self._open_settings)
 
         sidebar = QFrame()
         sidebar.setObjectName("sidebar")
@@ -261,15 +261,14 @@ class MainWindow(QMainWindow):
 
     def show_error(self, reason: str) -> None:
         text = f"{tr('Scan failed')}: {reason}\n{tr('Try again with Search again.')}"
-        if self._areas:  # the last good readings stay visible; the failure is reported above them
-            self._scan_error.setText(text)
-            self._scan_error.show()
-            return
         self._error.setText(text)
-        self._state = ERROR
+        self._scan_error.setText(text)  # the strip, wherever the error page is not the one shown
+        if not self._areas:  # else the last good readings stay visible below the strip
+            self._state = ERROR
         self._show_selected()
 
     def show_readings(self, readings: list[Reading]) -> None:
+        self._scan_error.clear()
         self._scan_error.hide()
         self._readings = readings  # core already sorts by name
         self._state = EMPTY  # shown only while no device is found
@@ -277,6 +276,8 @@ class MainWindow(QMainWindow):
 
     def _show_mice(self, states: list[MouseState]) -> None:
         self._mouse_states = states
+        for m in states:  # a mouse that is back: its "disconnected meanwhile" line is old news
+            self._mouse_notes.pop(("gone", m.ref.unit_id), None)
         self._note("discover", "")
         self._show_pages()
 
@@ -314,8 +315,9 @@ class MainWindow(QMainWindow):
         self.mouse_error.setVisible(bool(lines))
 
     def _mouse_for(self, reading: Reading) -> MouseState | None:
-        # shortcut: matched by name, so two identical mice show the first one's controls; upgrade when a
-        # Reading carries the unit id.
+        # shortcut: matched by name, so two identical mice show the first one's controls, and a mouse whose name
+        # matches no reading (no battery found, or another name there) gets no page; upgrade when a Reading
+        # carries the unit id.
         return next((m for m in self._mouse_states if m.ref.name == reading.name), None)
 
     def _headset_for(self, reading: Reading) -> HeadsetState | None:
@@ -358,6 +360,8 @@ class MainWindow(QMainWindow):
                                   self.sound, scan=self.service, on_setup_surround=setup,
                                   details_open=area is not None and area.widget().details_open())
                 area = self._place(area, page)
+                if page.profile_row is not None:  # the row goes with its page: the line stays in the window
+                    page.profile_row.gone.connect(lambda uid, text: self._note(("gone", uid), text))
             self._areas.append(area)
         for area in left:  # devices that are gone
             self.pages.removeWidget(area)
@@ -384,10 +388,13 @@ class MainWindow(QMainWindow):
             return area
         bar = area.verticalScrollBar()
         value = bar.value()
-        old = area.takeWidget()
+        held = area.widget().isAncestorOf(self.focusWidget())
+        old = area.takeWidget()  # Qt hands its focus on to the next Tab stop, Search again
         old.deleteLater()
         put(area, page)  # resets the bar to the top
         bar.setValue(value)
+        if held:
+            page.tab_chain()[0].setFocus()
         return area
 
     def _fill_nav(self) -> None:
@@ -439,6 +446,11 @@ class MainWindow(QMainWindow):
             self.nav.setProperty("noCurrent", row < 0)
             self.nav.style().unpolish(self.nav)
             self.nav.style().polish(self.nav)
+        empty = self.nav.count() == 0  # nothing to pick: no Tab stop, and no focus ring around nothing
+        if empty and self.focusWidget() is self.nav:
+            self.search_button.setFocus()
+        self.nav.setFocusPolicy(Qt.FocusPolicy.NoFocus if empty else Qt.FocusPolicy.StrongFocus)
+        self._scan_error.setVisible(bool(self._scan_error.text()) and self.pages.currentIndex() != ERROR)
         self._page_header.setVisible(settings)
         bold(self.settings_button, settings)
         for i in range(self.nav.count()):
@@ -464,10 +476,18 @@ class MainWindow(QMainWindow):
         area.verticalScrollBar().triggerAction(action)
         event.accept()
 
+    def _open_settings(self) -> None:
+        self.settings_button.setChecked(True)  # not a toggle: a second click keeps Settings open
+        self._show_selected()
+
     def _refresh(self) -> None:
-        # Device pages stay visible while searching; only the error or empty page gives way to "Reading devices …".
+        # Back to the devices. Their pages stay visible while searching; only the error or empty page gives way to
+        # "Reading devices …".
+        self.settings_button.setChecked(False)
         if not self._areas:
-            self.show_loading()
+            self._scan_error.clear()
+            self._state = LOADING
+        self._show_selected()
         self.service.refresh()
 
     def closeEvent(self, event) -> None:

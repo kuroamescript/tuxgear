@@ -198,12 +198,13 @@ class ProfileRowTest(unittest.TestCase):
                 mice.mice.emit([])  # a scan finished while the dialog was open and found no mouse
                 return answer
             return dialog
-        gone = f"{REF.name} was disconnected meanwhile. Nothing was changed."
+        gone, lines = (UID, f"{REF.name} was disconnected meanwhile. Nothing was changed."), []
+        row.gone.connect(lambda *line: lines.append(line))
         # Called directly, not via trigger(): an exception inside a Qt slot would abort the whole test run.
         with mock.patch.object(pages.QInputDialog, "getText", side_effect=vanish(("Night", True))):
             row._new()
-        self.assertEqual(row.message.text(), gone)
-        self.assertTrue(row.message.isVisible())
+        self.assertEqual(lines, [gone])  # for the window: the row goes with its page
+        self.assertFalse(row.message.isVisible())
         self.assertEqual(self.enabled(row), {"new": False, "rename": False, "duplicate": False, "delete": False})
         for act, patch in ((lambda: row._rename("Work"), mock.patch.object(pages.QInputDialog, "getText",
                                                                            side_effect=vanish(("Calm", True)))),
@@ -212,7 +213,8 @@ class ProfileRowTest(unittest.TestCase):
             mice.mice.emit([state()])
             with patch:
                 act()
-            self.assertEqual(row.message.text(), gone)
+            self.assertEqual(lines[-1], gone)
+        self.assertEqual(len(lines), 3)
         self.assertEqual(store.path.read_text(), before)  # no profile changed, no entry for a missing mouse
         self.assertEqual((mice.calls, self.changed), ([], []))
 

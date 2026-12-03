@@ -37,7 +37,7 @@ tuxgear --version       # print the version
 
 `tuxgear app` and `tuxgear tray` share one running instance: starting either one again brings the existing window to the front instead of starting a second copy. If a TuxGear tray from an older version is still running, quit it from its menu and start it again.
 
-The window has its own dark look, the same on every desktop; it does not take the colours of your desktop theme. The sidebar lists every found device with its name and battery percent; a headset or mouse also gets a small icon. Pick a device to open its page: a card with its name, status and battery, then its settings as plain sections. A device without a battery value gets a hint for the next step. "Search again" at the bottom of the sidebar reads the devices again, and "Settings" opens the settings page.
+The window has its own dark look, the same on every desktop; it does not take the colours of your desktop theme. The sidebar lists every found device with its name and battery percent; a headset or mouse also gets a small icon. Pick a device to open its page: a card with its name, status and battery, then its settings as plain sections. A device without a battery value gets a hint for the next step. "Search again" at the bottom of the sidebar reads the devices again and goes back to the device pages, and "Settings" opens the settings page.
 
 At the bottom of each device page, "Technical details" is closed at first. Open it for the verification level, the source, the USB ID and, for mice, whether the settings are verified and the report rate. Closing the window hides it and the tray keeps running; "Quit" in the tray menu exits. The installer can add an application menu entry that runs `tuxgear app`; autostart still starts only the tray.
 
@@ -127,6 +127,7 @@ Is your device missing or shows a wrong value? Run `tuxgear probe` and paste its
 - Where hidraw nodes are not readable by the logged-in user, the status is "no permission"; the [udev rule](#udev-rule) fixes that. Devices the rule does not cover are not shown in that case.
 - Devices that are switched off or out of range show "no response".
 - Mouse settings only work on Logitech HID++ mice. The report rate is shown but not changed, because the tested mouse accepted the command without changing the rate. Lift-off offers medium and high only.
+- A mouse shows up only when TuxGear finds its battery, and its settings show only when the battery is listed under the mouse's own name. Two mice with the same name both show the settings of the first one.
 - Headset settings cannot be read back from the base station, so the window may differ from the real value if you changed it elsewhere.
 - Mouse settings are lost when the mouse is switched off. TuxGear applies them again on the next connect, but only while it is running, "Load the saved profile when the mouse connects" is on, a saved profile is active, and the mouse is verified or "Allow changes on untested devices" is on.
 - Sound works only on the A50 X Game channel, with PipeWire. Without `pw-cli`, `pw-dump`, `pactl` or `systemctl` the Sound section is hidden.

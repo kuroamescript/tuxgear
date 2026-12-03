@@ -55,6 +55,7 @@ class ProfileRow(QWidget):
     """The profile of one mouse: a combo that activates what is picked, and a menu to manage the saved profiles.
     "Mouse profile" comes first and is not in the menu's lists: it cannot be renamed or deleted."""
     changed = pyqtSignal(str)  # unit id, after a profile was created, renamed, duplicated or deleted
+    gone = pyqtSignal(str, str)  # unit id and the line for the window: the mouse went while a dialog was open
 
     def __init__(self, state, mice) -> None:
         super().__init__()
@@ -176,7 +177,9 @@ class ProfileRow(QWidget):
     def _still_there(self) -> bool:
         if self._state is not None:
             return True
-        self._say(tr("{mouse} was disconnected meanwhile. Nothing was changed.").format(mouse=self._name))
+        # the window shows it: this row goes with its page right after
+        self.gone.emit(self.uid,
+                       tr("{mouse} was disconnected meanwhile. Nothing was changed.").format(mouse=self._name))
         return False
 
     def _ask_name(self, title: str, old: str | None = None) -> str | None:
