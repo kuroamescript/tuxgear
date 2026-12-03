@@ -25,6 +25,11 @@ def untested_note() -> str:
     return tr("This model has not been tested with TuxGear. Changes are blocked until you allow them.")
 
 
+def status_text(r: Reading) -> str:
+    """The status word beside the dot, also read out for a sidebar entry without a battery."""
+    return tr("Connected") if r.status == "ok" else status_label(r.status)
+
+
 def status_hint(r: Reading) -> str:
     if r.status == "no_permission":
         return tr("No permission to open the device. Install the udev rule, see README.")
@@ -92,7 +97,7 @@ class DeviceHeader(QFrame):
         status = QHBoxLayout()
         status.setSpacing(8)
         status.addWidget(theme.StatusDot(STATUS_COLOURS.get(reading.status, theme.MUTED)))
-        self.status = wrapping_label(tr("Connected") if reading.status == "ok" else status_label(reading.status))
+        self.status = wrapping_label(status_text(reading))
         status.addWidget(self.status, 1)
         info.addLayout(status)
         if reading.battery is not None:

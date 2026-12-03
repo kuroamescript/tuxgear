@@ -111,7 +111,7 @@ class OptionRow(QWidget):
         self._place(next((rows for rows in choices if self._width(rows) <= self.width()), choices[-1]))
 
     def minimumSizeHint(self) -> QSize:
-        # The narrowest arrangement: the column may be narrower than one row.
+        # The narrowest arrangement: the page may be narrower than one row.
         return QSize(self._width(self._choices()[-1]), super().minimumSizeHint().height())
 
     def resizeEvent(self, event) -> None:
@@ -128,13 +128,13 @@ def control(widget, name: str):
 class _WheelNeedsFocus(QObject):
     def eventFilter(self, watched, event) -> bool:
         if event.type() == QEvent.Type.Wheel and not watched.hasFocus():
-            event.ignore()  # handled here, not accepted: Qt passes it on to the scrolling overview
+            event.ignore()  # handled here, not accepted: Qt passes it on to the scrolling page
             return True
         return False
 
 
 def wheel_needs_focus(widget):
-    """Scrolling the overview over a setting must not change it: the wheel acts only after a click or Tab."""
+    """Scrolling the page over a setting must not change it: the wheel acts only after a click or Tab."""
     widget.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
     widget.installEventFilter(_WheelNeedsFocus(widget))
     return widget

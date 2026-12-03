@@ -99,12 +99,12 @@ class Tray(QObject):
         self.menu.addSeparator()
         self.menu.addAction(tr("Open window"), self.open_requested.emit)
         # The menu is rebuilt after every scan, so the signal above reaches the entry through this attribute.
-        self.experimental = QAction(tr("Experimental drivers"), self.menu)
+        self.experimental = QAction(tr("Allow changes on untested devices"), self.menu)
         self.experimental.setCheckable(True)
         self.experimental.setChecked(self.service.experimental)
         self.experimental.toggled.connect(self.service.set_experimental)
         self.menu.addAction(self.experimental)
-        self.menu.addAction(tr("Refresh"), self.service.refresh)
+        self.menu.addAction(tr("Search again"), self.service.refresh)
         self.menu.addAction(tr("Quit"), self.quit_requested.emit)
         self.icon.setIcon(make_icon(low))
         self._lines = lines

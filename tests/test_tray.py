@@ -60,7 +60,8 @@ class TrayTest(unittest.TestCase):
         t = tray.Tray(service.ScanService(experimental=True))
         t.apply([reading(40)])
         texts = [a.text() for a in t.menu.actions() if not a.isSeparator()]
-        self.assertEqual(texts, ["Mouse: 40 % [verified]", "Open window", "Experimental drivers", "Refresh", "Quit"])
+        self.assertEqual(texts, ["Mouse: 40 % [verified]", "Open window", "Allow changes on untested devices",
+                                 "Search again", "Quit"])
         self.assertTrue(t.menu.actions()[3].isChecked())
 
     def test_tray_created_after_scan_shows_last_readings(self):

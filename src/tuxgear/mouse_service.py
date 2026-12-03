@@ -290,7 +290,7 @@ class MouseService(QObject):
                 except DEVICE_ERRORS as e:
                     errors.setdefault(ref.unit_id, explain(e))
             # One that answers nowhere stays as not answering while its node exists (switched off, out of range),
-            # so its column and profiles stay; without the node (receiver unplugged) it is gone.
+            # so its page and profiles stay; without the node (receiver unplugged) it is gone.
             for uid, state in known.items():
                 if uid not in done and os.path.exists(state.ref.node):
                     found.append((replace(state, answering=False), None))
@@ -383,7 +383,7 @@ class MouseService(QObject):
     def _ready(self, uid: str) -> MouseState | None:
         state = self._states.get(uid)
         if state is not None and not self._writable(state.ref):
-            self.problem.emit(uid, tr("Changing settings needs Experimental drivers for this mouse."))
+            self.problem.emit(uid, tr('Changing settings on this mouse needs "Allow changes on untested devices".'))
             return None
         return state
 

@@ -9,11 +9,11 @@ from PyQt6.QtWidgets import (QButtonGroup, QFormLayout, QGroupBox, QHBoxLayout, 
 from tuxgear.controls.hidpp_mouse import LOD_CHOICES, lod_name
 from tuxgear.i18n import tr
 from tuxgear.profiles import MAX_STAGES, Analog
-from tuxgear.theme import GAP
+from tuxgear.theme import GAP, SECTION_GAP
 from tuxgear.widgets import (OptionRow, add_row, control, new_form, option_button, section_label, tone,
                              value_label, wheel_needs_focus, wrapping_label)
 
-STAGES_PER_ROW = 3  # when five stages in one row do not fit the column
+STAGES_PER_ROW = 3  # when five stages in one row do not fit the page
 
 
 class ChoiceSpinBox(QSpinBox):
@@ -49,7 +49,7 @@ class MouseSettings(QWidget):
     def __init__(self, state, mice) -> None:
         super().__init__()
         self.state, self.mice, self.uid = state, mice, state.ref.unit_id
-        # Fixed at build: a flip of "Experimental drivers" makes the window build a new page, which says why.
+        # Fixed at build: allowing changes on untested devices makes the window build a new page, which says why.
         self.writable = state.writable
         self._lines: list[str] = []
         self._values: dict[str, QLabel] = {}  # read-only mode: setting -> value label
@@ -67,6 +67,7 @@ class MouseSettings(QWidget):
         box.addWidget(section_label(tr("Sensitivity (DPI)")))
         box.addLayout(self._dpi_form())
         if state.analog:
+            box.addSpacing(SECTION_GAP)  # sections read as groups
             box.addWidget(section_label(tr("Buttons")))
             box.addLayout(self._analog_box())
         box.addStretch()

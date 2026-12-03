@@ -27,6 +27,10 @@ PAD = 24  # outer padding of the main area
 GAP = 16  # between panels
 CONTROL_PAD_X = 12  # side padding of buttons and options; widgets.option_button sizes its minimum from it
 LOW_BATTERY = 20  # percent; at or below it the glyph turns to the warning colour
+SECTION_GAP = 8  # extra space above a section heading that follows another section
+# A sidebar entry (device item or button): margin, border and padding around its content.
+NAV_MARGIN, NAV_BORDER, NAV_PAD_Y, NAV_PAD_X = 2, 2, 8, 10
+NAV_INSET = NAV_MARGIN + NAV_BORDER + NAV_PAD_Y  # above and below a device entry inside its item
 # Chevrons for combo and spin boxes, drawn in MUTED and DISABLED: a styled drop-down gets no arrow from Fusion.
 ASSETS = (Path(__file__).parent / "assets").as_posix()
 
@@ -37,16 +41,16 @@ QToolTip {{ background: {RAISED}; color: {TEXT}; border: 1px solid {BORDER}; pad
 #wordmark {{ font-size: 20px; font-weight: 600; }}
 #tagline, #version {{ color: {MUTED}; font-size: {SMALL_PX}px; }}
 QListWidget#nav {{ background: transparent; border: none; outline: none; padding: 0; }}
-QListWidget#nav::item {{ color: {TEXT}; padding: 8px 10px; margin: 2px 0; border: 2px solid transparent;
-                        border-radius: 8px; }}
+QListWidget#nav::item {{ color: {TEXT}; padding: {NAV_PAD_Y}px {NAV_PAD_X}px; margin: {NAV_MARGIN}px 0;
+                        border: {NAV_BORDER}px solid transparent; border-radius: 8px; }}
 QListWidget#nav::item:hover {{ background: {RAISED}; }}
 QListWidget#nav::item:selected {{ background: {ACCENT_TINT}; color: {TEXT}; }}
 QListWidget#nav::item:focus {{ border-color: {ACCENT}; }}
-#sidebar QPushButton {{ background: transparent; border: 2px solid transparent; border-radius: 8px; padding: 8px 10px;
-                       text-align: left; }}
+#sidebar QPushButton {{ background: transparent; color: {TEXT}; border: {NAV_BORDER}px solid transparent;
+                       border-radius: 8px; padding: {NAV_PAD_Y}px {NAV_PAD_X}px; text-align: left; }}
 #sidebar QPushButton:hover {{ background: {RAISED}; }}
 #sidebar QPushButton:pressed, #sidebar QPushButton:checked {{ background: {ACCENT_TINT}; }}
-#sidebar QPushButton:focus {{ border-color: {ACCENT}; padding: 8px 10px; }}
+#sidebar QPushButton:focus {{ border-color: {ACCENT}; padding: {NAV_PAD_Y}px {NAV_PAD_X}px; }}
 
 #pageTitle {{ font-size: {TITLE_PX}px; font-weight: 600; }}
 #pageLine {{ color: {MUTED}; }}

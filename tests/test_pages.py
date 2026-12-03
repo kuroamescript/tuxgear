@@ -232,7 +232,7 @@ class ProfileRowTest(unittest.TestCase):
         self.assertEqual(len(mice.calls), 2)
         # a refused switch: back to the profile the store holds
         row.combo.setCurrentIndex(0)
-        mice.problem.emit(UID, "Changing settings needs Experimental drivers for this mouse.")
+        mice.problem.emit(UID, 'Changing settings on this mouse needs "Allow changes on untested devices".')
         self.assertEqual(row.combo.currentText(), "Game")
 
     def test_a_mouse_that_does_not_answer_keeps_its_profiles_editable(self):
@@ -378,7 +378,7 @@ class SettingsPageTest(unittest.TestCase):
         scan = service.ScanService(scan=lambda experimental: [])
         t = tray.Tray(scan)
         page, _, _ = self.make(scan)
-        action = next(a for a in t.menu.actions() if a.text() == "Experimental drivers")
+        action = next(a for a in t.menu.actions() if a.text() == "Allow changes on untested devices")
         self.assertFalse(page.experimental.isChecked())
         page.experimental.click()
         self.assertTrue(scan.experimental)
@@ -389,7 +389,7 @@ class SettingsPageTest(unittest.TestCase):
         # the tray menu is rebuilt after every scan; the new entry still follows the page
         t.apply([])
         page.experimental.click()
-        action = next(a for a in t.menu.actions() if a.text() == "Experimental drivers")
+        action = next(a for a in t.menu.actions() if a.text() == "Allow changes on untested devices")
         self.assertTrue(action.isChecked())
 
     def test_switch_texts_and_the_line_under_the_untested_switch(self):

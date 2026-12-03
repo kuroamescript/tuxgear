@@ -9,7 +9,7 @@ from PyQt6.QtWidgets import (QAbstractSlider, QApplication, QDialog, QFrame, QHB
                              QVBoxLayout, QWidget)
 
 from tuxgear import __version__, theme
-from tuxgear.device_page import HEADSET_SOURCES, DevicePage, device_key, mouse_controls
+from tuxgear.device_page import HEADSET_SOURCES, DevicePage, device_key, mouse_controls, status_text
 from tuxgear.headset_service import HeadsetState
 from tuxgear.i18n import tr
 from tuxgear.model import Battery, Reading
@@ -24,10 +24,9 @@ from tuxgear.widgets import control, focus_stops, theme_icon, tone, wrapping_lab
 LOADING, EMPTY, ERROR, SETTINGS = range(4)  # the fixed pages of the stack; a scroll area per device follows
 # The sidebar, the main area's padding and one page.
 MIN_WIDTH, MIN_HEIGHT = theme.SIDEBAR_WIDTH + 2 * theme.PAD + 440, 420
-KIND_ICONS = {"mouse": "input-mouse", "headset": "audio-headset"}
-OTHER_ICON = "input-gaming"  # a neutral device for any other kind
+KIND_ICONS = {"mouse": "input-mouse", "headset": "audio-headset"}  # any other kind: none rather than a wrong one
 ICON_PX = 20
-NAV_INSET = 2 + 2 + 8  # a nav item's margin, border and padding above and below its entry, see theme
+ICON_GAP = 4  # what Qt puts between a push button's icon and text: the names line up with the sidebar buttons
 SCROLL_KEYS = {Qt.Key.Key_PageUp: QAbstractSlider.SliderAction.SliderPageStepSub,
                Qt.Key.Key_PageDown: QAbstractSlider.SliderAction.SliderPageStepAdd,
                Qt.Key.Key_Home: QAbstractSlider.SliderAction.SliderToMinimum,
@@ -86,17 +85,20 @@ class DeviceEntry(QWidget):
         self.setToolTip(name)
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)  # the list puts it inside the item's margin, border and padding
-        row.setSpacing(8)
-        icon = QLabel()
-        icon.setFixedSize(ICON_PX, ICON_PX)  # stays empty where the icon theme lacks the icon
-        icon.setPixmap(theme_icon(KIND_ICONS.get(kind, OTHER_ICON)).pixmap(ICON_PX, ICON_PX))
+        row.setSpacing(0)
+        self.icon = QLabel()
+        self.icon.setFixedSize(ICON_PX, ICON_PX)  # empty for another kind or a theme without the icon: names line up
+        if kind in KIND_ICONS:
+            self.icon.setPixmap(theme_icon(KIND_ICONS[kind]).pixmap(ICON_PX, ICON_PX))
         self.name = QLabel(name)
         self.name.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)  # elides, never widens
         self.percent = QLabel("–" if battery is None else battery_text(replace(battery, charging=False)))
         if battery is not None and battery.percent <= theme.LOW_BATTERY:
             tone(self.percent, "warn")  # the battery glyph's warning colour
-        row.addWidget(icon)
+        row.addWidget(self.icon)
+        row.addSpacing(ICON_GAP)
         row.addWidget(self.name, 1)
+        row.addSpacing(8)
         row.addWidget(self.percent)
 
     def mark(self, on: bool) -> None:
@@ -153,7 +155,11 @@ class MainWindow(QMainWindow):
             self.surround_dialog.setWindowTitle(tr("Set up surround"))
             box = QVBoxLayout(self.surround_dialog)
             box.setContentsMargins(theme.PAD, theme.PAD, theme.PAD, theme.PAD)
-            box.addWidget(scroll_area(self.sound_page))  # at a small size its groups do not fit
+            area = scroll_area(self.sound_page)  # at a small height its groups do not fit
+            # never narrower than its content: the area does not scroll sideways
+            bar = area.verticalScrollBar().sizeHint().width()
+            area.setMinimumWidth(self.sound_page.minimumSizeHint().width() + bar)
+            box.addWidget(area)
             self.surround_dialog.resize(560, 640)
 
         self.nav = QListWidget()
@@ -192,7 +198,7 @@ class MainWindow(QMainWindow):
 
         self.page_title = QLabel(tr("Settings"))
         self.page_title.setObjectName("pageTitle")
-        self.page_line = wrapping_label(tr("Driver options and when profiles are applied."))
+        self.page_line = wrapping_label(tr("What TuxGear may change, and when your profile loads."))
         self.page_line.setObjectName("pageLine")
         self._page_header = QWidget()  # Settings only: a device page starts with its device's own header
         head = QVBoxLayout(self._page_header)
@@ -386,18 +392,20 @@ class MainWindow(QMainWindow):
 
     def _fill_nav(self) -> None:
         """An entry per page, built again only when what they show changed."""
-        entries = [(p.kind, p.reading.name, p.reading.battery) for p in self.device_pages()]
+        entries = [(p.kind, p.reading.name, p.reading.battery, status_text(p.reading)) for p in self.device_pages()]
         if entries == self._entries:
             return
         self._entries = entries
         self.nav.blockSignals(True)  # the mark is put back by _show_selected
         self.nav.clear()
-        for kind, name, battery in entries:
+        for kind, name, battery, status in entries:
             entry = DeviceEntry(kind, name, battery)
             item = QListWidgetItem()
             # As wide as the list makes it; as high as the entry plus the item's margin, border and padding (theme).
-            item.setSizeHint(QSize(0, entry.sizeHint().height() + 2 * NAV_INSET))
-            item.setData(Qt.ItemDataRole.AccessibleTextRole, f"{name}, {entry.percent.text()}")
+            item.setSizeHint(QSize(0, entry.sizeHint().height() + 2 * theme.NAV_INSET))
+            # read as the name and the percent, or the status where there is no reading
+            item.setData(Qt.ItemDataRole.AccessibleTextRole,
+                         f"{name}, {status if battery is None else entry.percent.text()}")
             self.nav.addItem(item)
             self.nav.setItemWidget(item, entry)
         self.nav.blockSignals(False)
@@ -423,7 +431,9 @@ class MainWindow(QMainWindow):
             self.pages.setCurrentIndex(self._state)
         row = -1 if settings or self._selected is None else self._areas.index(self._selected)
         self.nav.blockSignals(True)
-        self.nav.setCurrentRow(row)
+        # Through the view, not setCurrentRow: the view then knows a current entry was set on purpose (none, for
+        # Settings), and Tab into the list does not make the first device current.
+        self.nav.setCurrentIndex(self.nav.model().index(row, 0))
         self.nav.blockSignals(False)
         self._page_header.setVisible(settings)
         bold(self.settings_button, settings)

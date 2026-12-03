@@ -438,7 +438,8 @@ class MouseTabsTest(unittest.TestCase):
         for kind in CONTROLS:
             self.assertEqual(tabs.findChildren(kind), [], kind)
         # the page says why, with its "Allow changes" button (tests/test_device_page.py)
-        self.assertNotIn("Changing settings needs Experimental drivers for this mouse.", self.visible_texts(tabs))
+        self.assertNotIn('Changing settings on this mouse needs "Allow changes on untested devices".',
+                         self.visible_texts(tabs))
         self.assertEqual(self.buddy(tabs, "DPI").text(), "1600")
         self.assertEqual(self.buddy(tabs, "Lift-off height").text(), "high")
         self.mice.changed.emit(state(writable=False, dpi=800))

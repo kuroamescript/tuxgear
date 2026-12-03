@@ -4,8 +4,6 @@ import os
 STRINGS: dict[str, str] = {
     "No devices found": "Keine Geräte gefunden",
     "Scan failed": "Suche fehlgeschlagen",
-    "Experimental drivers": "Experimentelle Treiber",
-    "Refresh": "Aktualisieren",
     "Quit": "Beenden",
     "Open window": "Fenster öffnen",
     "no response": "keine Antwort",
@@ -62,8 +60,8 @@ STRINGS: dict[str, str] = {
     "Own profile": "Eigenes Profil",
     "New profile \"{name}\" created. Go back with Mouse profile.":
         "Neues Profil „{name}“ angelegt. Zurück über Profil der Maus.",
-    "Changing settings needs Experimental drivers for this mouse.":
-        "Zum Ändern der Einstellungen dieser Maus „Experimentelle Treiber“ einschalten.",
+    "Changing settings on this mouse needs \"Allow changes on untested devices\".":
+        "Zum Ändern der Einstellungen dieser Maus „Ungetestete Geräte ändern erlauben“ einschalten.",
     "The mouse refused the request (HID++ error 0x{code:02X}).":
         "Die Maus hat die Anfrage abgelehnt (HID++-Fehler 0x{code:02X}).",
     "The mouse reports {value}.": "Die Maus meldet {value}.",
@@ -206,7 +204,8 @@ STRINGS: dict[str, str] = {
         "Raumklang-Profil „{name}“ entfernen? Die WAV-Datei bleibt erhalten.",
     "Logitech devices on Linux": "Logitech-Geräte unter Linux",
     "Version {version}": "Version {version}",
-    "Driver options and when profiles are applied.": "Treiber-Optionen und wann Profile angewendet werden.",
+    "What TuxGear may change, and when your profile loads.":
+        "Was TuxGear ändern darf und wann dein Profil geladen wird.",
 }
 
 

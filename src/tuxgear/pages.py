@@ -40,7 +40,7 @@ def udev_rule_present(dirs: tuple[Path, ...] | None = None) -> bool:
 
 def page_layout(page: QWidget) -> QVBoxLayout:
     box = QVBoxLayout(page)
-    box.setContentsMargins(0, 0, 0, 0)  # same left edge as the overview's cards
+    box.setContentsMargins(0, 0, 0, 0)  # same left edge as the device pages
     return box
 
 

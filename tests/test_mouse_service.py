@@ -461,7 +461,7 @@ class MouseServiceTest(unittest.TestCase):
         svc.set_analog(UID, 0, Analog(6, 3, 4))
         svc.activate(UID, "Game")
         self.settle()
-        needs = (UID, "Changing settings needs Experimental drivers for this mouse.")
+        needs = (UID, 'Changing settings on this mouse needs "Allow changes on untested devices".')
         self.assertEqual(self.got["problem"], [needs] * 5)
         self.assertEqual(self.writes(), [])
 

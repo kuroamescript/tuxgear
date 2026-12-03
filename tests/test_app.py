@@ -216,7 +216,7 @@ class AppTest(unittest.TestCase):
     def test_tray_open_window_action_shows_window(self):
         w, t, _ = self.parts()
         texts = [a.text() for a in t.menu.actions() if not a.isSeparator()]
-        self.assertEqual(texts[1:], ["Open window", "Experimental drivers", "Refresh", "Quit"])
+        self.assertEqual(texts[1:], ["Open window", "Allow changes on untested devices", "Search again", "Quit"])
         self.assertFalse(w.isVisible())
         self.action(t, "Open window").trigger()
         self.assertTrue(w.isVisible())

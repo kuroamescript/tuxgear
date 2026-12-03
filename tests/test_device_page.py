@@ -196,7 +196,8 @@ class DevicePageTest(unittest.TestCase):
         scan = mock.Mock(experimental=False)
         page = self.mouse_page(state(writable=False), scan=scan)
         self.assertIn(NOTE, self.texts(page))
-        self.assertNotIn("Changing settings needs Experimental drivers for this mouse.", self.texts(page))
+        self.assertNotIn('Changing settings on this mouse needs "Allow changes on untested devices".',
+                         self.texts(page))
         button = page.allow_button
         self.assertIsInstance(button, QPushButton)
         self.assertEqual((button.text(), button.accessibleName()), ("Allow changes", "Allow changes"))

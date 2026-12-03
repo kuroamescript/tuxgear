@@ -122,11 +122,19 @@ class WindowTest(unittest.TestCase):
             w, mice = self.mouse_window()
             self.assertEqual(self.entries(w), [("A50 X", "82 %"), (REF.name, "98 %")])
             self.assertEqual(icons[-2:], ["audio-headset", "input-mouse"])
+            asked = len(icons)
             w.show_readings([reading("Keyboard", None, status="no_response"), reading("Mouse", 15, pid=2)])
-            self.assertEqual(icons[-2:], ["input-gaming", "input-gaming"])  # a neutral icon for any other kind
+            self.assertEqual(len(icons), asked)  # an unknown kind gets no icon rather than a wrong one
         # no icon theme here: the entries still show name and percent
         self.assertEqual(self.entries(w), [("Keyboard", "–"), ("Mouse", "15 %")])
+        for i in range(2):  # an empty slot of the icon's width: the names stay in line
+            self.assertTrue(self.entry(w, i).icon.pixmap().isNull())
+            self.assertEqual(self.entry(w, i).icon.width(), window.ICON_PX)
         self.assertEqual(w.nav.item(1).data(Qt.ItemDataRole.AccessibleTextRole), "Mouse, 15 %")
+        # without a battery a screen reader hears the status, not a dash
+        self.assertEqual(w.nav.item(0).data(Qt.ItemDataRole.AccessibleTextRole), "Keyboard, no response")
+        w.show_readings([reading("Keyboard", None), reading("Mouse", 15, pid=2)])
+        self.assertEqual(w.nav.item(0).data(Qt.ItemDataRole.AccessibleTextRole), "Keyboard, Connected")
         self.assertEqual(self.entry(w, 1).percent.property("tone"), "warn")  # low: the glyph's warning colour
         self.assertIsNone(self.entry(w, 0).percent.property("tone"))
         w.show_readings([reading("Keyboard", 21), reading("Mouse", 20, pid=2)])
@@ -162,7 +170,7 @@ class WindowTest(unittest.TestCase):
         self.assertEqual((w.nav.currentRow(), w.nav.selectedItems()), (-1, []))  # one entry is marked
         self.assertTrue(w.page_title.isVisible())
         self.assertEqual((w.page_title.text(), w.page_line.text()),
-                         ("Settings", "Driver options and when profiles are applied."))
+                         ("Settings", "What TuxGear may change, and when your profile loads."))
         self.assertEqual(w.settings_button.font().weight(), QFont.Weight.DemiBold)
         self.assertEqual({self.entry(w, i).name.font().weight() for i in range(2)}, {QFont.Weight.Normal})
         self.assertIs(self.select(w, 0), w.device_pages()[0])  # a device entry takes the mark back
@@ -180,26 +188,99 @@ class WindowTest(unittest.TestCase):
         self.assertEqual((w.settings_button.text(), w.search_button.text()), ("Einstellungen", "Neu suchen"))
         w.settings_button.click()
         self.assertEqual((w.page_title.text(), w.page_line.text()),
-                         ("Einstellungen", "Treiber-Optionen und wann Profile angewendet werden."))
+                         ("Einstellungen", "Was TuxGear ändern darf und wann dein Profil geladen wird."))
+
+    def test_tab_into_the_list_keeps_settings_open(self):
+        w, _ = self.mouse_window()
+        w.activateWindow()
+        self.assertTrue(QTest.qWaitForWindowActive(w))
+        w.settings_button.click()
+        for start, key, modifier in ((w.settings_button, Qt.Key.Key_Tab, Qt.KeyboardModifier.NoModifier),
+                                     (w.settings_page.experimental, Qt.Key.Key_Backtab,
+                                      Qt.KeyboardModifier.ShiftModifier)):
+            with self.subTest(key=key):
+                start.setFocus()
+                QTest.keyClick(start, key, modifier)  # round to the device list
+                self.assertIs(QApplication.focusWidget(), w.nav)
+                self.assertIs(w.current_page(), w.settings_page)
+                self.assertTrue(w.settings_button.isChecked())
+                self.assertEqual(w.nav.selectedItems(), [])
+        QTest.keyClick(w.nav, Qt.Key.Key_Down)  # an arrow key picks a device
+        self.assertIs(w.current_page(), w.device_pages()[0])
+        self.assertFalse(w.settings_button.isChecked())
+
+    def space_above(self, settings, heading):
+        """The extra space right above a section heading of `settings` (0 without a spacer)."""
+        box = settings.layout()
+        label = next(l for l in settings.findChildren(QLabel)
+                     if l.property("role") == "section" and l.text() == heading)
+        item = box.itemAt(box.indexOf(label) - 1)
+        return item.spacerItem().sizeHint().height() if item.spacerItem() is not None else 0
+
+    def test_sections_read_as_groups(self):
+        w = self.audio_window()
+        headset, mouse = w.device_pages()
+        gap = window.theme.SECTION_GAP
+        self.assertEqual([self.space_above(headset.settings, h) for h in ("Sound", "Microphone", "Lighting")],
+                         [0, gap, gap])  # extra space above every section but the first
+        self.assertEqual([self.space_above(mouse.settings, h) for h in ("Sensitivity (DPI)", "Buttons")], [0, gap])
+        self.select(w, 0)
+        settings = headset.settings
+
+        def under(heading, label):  # from the bottom of a heading to the top of the first label under it
+            find = lambda text: next(l for l in settings.findChildren(QLabel) if l.text() == text)
+            top = find(label).mapTo(settings, QPoint()).y()
+            return top - find(heading).mapTo(settings, QPoint(0, find(heading).height())).y()
+        self.assertEqual(under("Sound", "Surround"), under("Microphone", "Hear your own voice"))
+        self.discover_bases([])  # the base is gone: Sound is the only section, without space above it
+        self.assertEqual(self.space_above(w.device_pages()[0].settings, "Sound"), 0)
+
+    def test_sidebar_texts_line_up(self):
+        from tuxgear import theme
+        app = self.app
+        before = (app.style().name(), app.font(), app.palette(), app.styleSheet())
+        self.addCleanup(lambda: (app.setStyleSheet(before[3]), app.setPalette(before[2]), app.setFont(before[1]),
+                                 QApplication.setStyle(before[0])))
+        theme.apply(app)
+        w, _ = self.mouse_window()
+        sidebar = w.nav.parentWidget()
+        x = lambda widget: widget.mapTo(sidebar, QPoint()).x()
+        # a button draws its icon inside its border and padding, then its text after Qt's 4 px icon gap
+        text_x = x(w.search_button) + theme.NAV_BORDER + theme.NAV_PAD_X + window.ICON_PX + window.ICON_GAP
+        for row in range(w.nav.count()):
+            entry = self.entry(w, row)
+            self.assertEqual(x(entry.icon), x(w.search_button) + theme.NAV_BORDER + theme.NAV_PAD_X)
+            self.assertEqual(x(entry.name), text_x)
+        self.assertEqual(x(w.search_button), x(w.settings_button))
 
     def test_rescan_keeps_page_selection_and_details(self):
         w, mice = self.mouse_window()
         headset, mouse = w.device_pages()
         self.select(w, 1)
         mouse.details_button.click()
+        spin, held = mouse.settings.dpi_box, mouse.settings.sliders[0][0]
+        spin.setFocus()
+        spin.lineEdit().selectAll()
+        QTest.keyClicks(spin, "12")  # typed, not sent yet
+        held.setSliderDown(True)  # being dragged
+        held_value = held.value()
         readings = [reading("A50 X", 82, charging=True, pid=0x0B0B, source="astro_a50x"),
                     reading(REF.name, 98, pid=0xC54D, source="hidpp")]
         for battery in (98, 91):  # the same readings, then new values
             with self.subTest(battery=battery):
                 readings[1] = reading(REF.name, battery, pid=0xC54D, source="hidpp")
                 w.show_readings(list(readings))
-                mice.mice.emit([state()])
+                mice.mice.emit([state(dpi=800, analog=profile().analog)])
                 self.app.processEvents()
                 self.assertEqual(w.device_pages(), [headset, mouse])
                 self.assertIs(w.current_page(), mouse)
                 self.assertEqual(w.nav.currentRow(), 1)
                 self.assertTrue(mouse.details_open())
                 self.assertEqual(self.entry(w, 1).percent.text(), f"{battery} %")
+                self.assertEqual(spin.lineEdit().text(), "12")
+                self.assertTrue(held.isSliderDown())
+                self.assertEqual(held.value(), held_value)
+        held.setSliderDown(False)
 
     def test_selected_device_removed(self):
         w = self.make()
@@ -671,11 +752,13 @@ class WindowTest(unittest.TestCase):
         headset, mouse = w.device_pages()
         self.assertEqual(self.tab_stops(w), [w.nav, headset.details_button, w.search_button, w.settings_button])
         self.select(w, 1)
-        chain = self.tab_stops(w)
-        self.assertEqual(chain[:4], [w.nav, mouse.profile_row.combo, mouse.profile_row.menu_button,
-                                     mouse.settings.stage_group.buttons()[0]])
-        self.assertEqual(chain[-3:], [mouse.details_button, w.search_button, w.settings_button])
-        self.assertNotIn(headset.details_button, chain)  # only the shown page is reached
+        s = mouse.settings
+        stops = [*s.stage_group.buttons(), s.add_button, s.remove_button, s.dpi_box, *s.lod_group.buttons(),
+                 *(slider for sliders in s.sliders for slider in sliders)]
+        stops = [x for x in stops if x.isVisible() and x.isEnabled()]  # hidden stages and Remove with one stage
+        self.assertEqual(self.tab_stops(w), [w.nav, mouse.profile_row.combo, mouse.profile_row.menu_button, *stops,
+                                             mouse.details_button, w.search_button, w.settings_button])
+        self.assertIn(s.sliders[1][2], stops)  # down to the last slider of the second button
         # still true after a rescan swaps a header for new values
         w.show_readings([reading("A50 X", 80, pid=0x0B0B, source="astro_a50x"),
                          reading(REF.name, 90, pid=0xC54D, source="hidpp")])
@@ -867,7 +950,7 @@ class WindowTest(unittest.TestCase):
         box = w.device_pages()[1].profile_row.combo
         box.setCurrentIndex(1)
         box.activated.emit(1)
-        mice.problem.emit(REF.unit_id, "Changing settings needs Experimental drivers for this mouse.")
+        mice.problem.emit(REF.unit_id, 'Changing settings on this mouse needs "Allow changes on untested devices".')
         self.assertEqual(box.currentText(), "Work")  # the store still says Work; nothing was switched
 
     def test_wheel_over_the_profile_combo_scrolls_instead_of_switching_profiles(self):
@@ -1094,6 +1177,17 @@ class WindowTest(unittest.TestCase):
         self.assertFalse(dialog.isVisible())
         os.environ["LC_ALL"] = "de_DE.UTF-8"
         self.assertEqual(self.audio_window().surround_dialog.windowTitle(), "Raumklang einrichten")
+
+    def test_surround_dialog_cannot_be_narrowed_below_its_content(self):
+        w = self.audio_window()
+        w.show_surround_setup()
+        dialog, page = w.surround_dialog, w.sound_page
+        dialog.resize(100, 300)
+        for _ in range(3):
+            self.app.processEvents()
+        self.assertGreater(dialog.width(), 100)
+        self.assertGreaterEqual(page.width(), page.minimumSizeHint().width())
+        self.fits(page)
 
     def test_surround_dialog_hides_when_sound_goes(self):
         errors = []

@@ -9,7 +9,7 @@ from PyQt6.QtWidgets import QButtonGroup, QLabel, QVBoxLayout, QWidget
 from tuxgear.controls.astro_a50x import BRIGHTNESS_LEVELS, NOISE_GATE_LEVELS, SIDETONE_LEVELS
 from tuxgear.i18n import tr
 from tuxgear.sound_tab import build_sound_tab
-from tuxgear.theme import GAP
+from tuxgear.theme import GAP, SECTION_GAP
 from tuxgear.widgets import OptionRow, option_button, section_label, tone, value_label, wrapping_label
 
 
@@ -39,9 +39,12 @@ class HeadsetSettings(QWidget):
             off = tr("Off")
             gates = list(zip(NOISE_GATE_LEVELS, (off, tr("Night"), tr("Home"), tr("Tournament"))))
             own = tr("Hear your own voice")
+            if self.sound_tab is not None:
+                box.addSpacing(SECTION_GAP)  # sections read as groups
             box.addWidget(section_label(tr("Microphone")))
             self._rows(box, ("sidetone", own, own, [(v, str(v) if v else off) for v in SIDETONE_LEVELS]),
                        ("noise_gate", tr("Noise filter"), tr("Noise filter"), gates))
+            box.addSpacing(SECTION_GAP)
             box.addWidget(section_label(tr("Lighting")))
             self._rows(box, ("brightness", tr("Base station brightness"), tr("Brightness"),
                              [(v, f"{v} %" if v else off) for v in BRIGHTNESS_LEVELS]))

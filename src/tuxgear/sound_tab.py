@@ -1,4 +1,4 @@
-"""The Audio tab of the A50 X column: surround output, preset and equalizer. Edits go to SoundService.
+"""The Sound section of the A50 X page: surround output, preset and equalizer. Edits go to SoundService.
 
 A slider sends when it is let go (keys and the wheel send each step). The service's state moves every slider that
 is not held to the values it shows, so a refused change snaps back on its own.
@@ -83,7 +83,7 @@ class _Bands(QWidget):
         self._grid.setColumnStretch(per_row, 1)  # sliders keep their spacing in a wide column
 
     def minimumSizeHint(self) -> QSize:
-        # Two rows fit where one does not, so the column may be narrower than one row.
+        # Two rows fit where one does not, so the page may be narrower than one row.
         return QSize(self._narrow, super().minimumSizeHint().height())
 
     def resizeEvent(self, event) -> None:
@@ -123,12 +123,12 @@ class SoundTab(QWidget):
         super().__init__()
         self.state, self.service = state, service
         self._own = False  # "Own values" was clicked: the sliders stay shown although a preset is set
-        self._outputs = outputs(state)  # fixed: a changed profile list makes the window build a new column
+        self._outputs = outputs(state)  # fixed: a changed profile list makes the window build the page again
         self._lines: list[str] = []
         self.outputs = QButtonGroup(self)
         self.values: dict[QSlider, QLabel] = {}
         box = QVBoxLayout(self)
-        box.setContentsMargins(0, theme.GAP, 0, 0)
+        box.setContentsMargins(0, 0, 0, 0)  # under its heading like any section
         box.setSpacing(theme.GAP)
         self.problem = tone(value_label(), "error")  # the latest problem lines, above everything
         self.problem.hide()
