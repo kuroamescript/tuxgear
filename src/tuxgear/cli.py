@@ -20,6 +20,8 @@ _STATUS_TEXT = {
     "no_response": "no response",
     "no_permission": "no permission (see README: udev rule)",
     "disabled": "disabled (use --experimental)",
+    "no_battery": "no battery reported",
+    "charging": "charging (level not reported)",
 }
 
 

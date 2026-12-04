@@ -59,6 +59,12 @@ class CliTest(unittest.TestCase):
         _, out, _, _ = run([], [r])
         self.assertEqual(out, "A50 X: no response (verified, astro_a50x)\n")
 
+    def test_status_text_for_headsetcontrol_states(self):
+        for status, text in (("no_battery", "no battery reported"), ("charging", "charging (level not reported)")):
+            r = Reading("G535", 1, 2, Tier.DOCUMENTED, "headsetcontrol", status, None)
+            _, out, _, _ = run([], [r])
+            self.assertEqual(out, f"G535: {text} (documented, headsetcontrol)\n")
+
     def test_experimental_flag_passed(self):
         *_, scan = run(["--experimental"], [])
         scan.assert_called_once_with(experimental=True, hc=HC)
