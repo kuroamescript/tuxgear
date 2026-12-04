@@ -1,8 +1,10 @@
 import json
 import shutil
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tests.test_core import add_a50x, add_hidraw
 from tuxgear import headsetcontrol as hc
@@ -95,6 +97,14 @@ class WriteTest(unittest.TestCase):
     def test_write_without_answer_raises(self):
         with self.assertRaises(NotConfirmed):
             write(0x046D, 0x0A66, "-s", 64, run=Rec(None))
+
+
+class RunTest(unittest.TestCase):
+    def test_undecodable_output_does_not_raise(self):
+        with mock.patch.object(hc, "program", return_value=sys.executable):
+            text = hc.run(["-c", "import sys; sys.stdout.buffer.write(b'{\\xff}')"])
+        self.assertIn("{", text)
+        self.assertIsNone(parse_status(text, 0x046D, 0x0A66))
 
 
 class VersionLineTest(unittest.TestCase):

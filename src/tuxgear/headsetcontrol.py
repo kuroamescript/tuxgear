@@ -50,7 +50,7 @@ def run(args: list[str], timeout: float = TIMEOUT) -> str | None:
         return None
     try:
         with LOCK:
-            done = subprocess.run([prog, *args], capture_output=True, text=True, timeout=timeout,
+            done = subprocess.run([prog, *args], capture_output=True, text=True, errors="replace", timeout=timeout,
                                   stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError):
         log.debug("headsetcontrol call failed", exc_info=True)

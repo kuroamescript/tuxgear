@@ -110,7 +110,7 @@ After an update, install the rule again with the same commands: the rule now cov
 | Logitech A50 X (microphone noise filter) | 046d:0b0b | astro_a50x | documented |
 | Logitech PRO X2 SUPERSTRIKE (mouse settings: DPI stages, lift-off, analog buttons) | 046d:40bd via receiver 046d:c54d | hidpp mouse settings | verified |
 | Logitech HID++ mice with adjustable DPI (0x2201): DPI stages, no lift-off | via receiver or cable | hidpp mouse settings | documented |
-| Logitech headsets supported by HeadsetControl (battery, sidetone, lights) | headsetcontrol | documented |
+| Logitech headsets supported by HeadsetControl (battery, sidetone, lights) | any Logitech USB ID | headsetcontrol | documented |
 | Logitech HID++ 2.0 mice/keyboards (via kernel `power_supply` or the `hidpp` fallback) | 046d:c52b, c548, c54d, c539, c53a (receivers) | hidpp | documented |
 
 Devices the kernel already reports are read through `power_supply`. The PRO X2 SUPERSTRIKE on a Lightspeed receiver was read this way on the author's machine.
