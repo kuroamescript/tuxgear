@@ -11,6 +11,7 @@ import os
 import sys
 
 from tuxgear import __version__, core
+from tuxgear.headsetcontrol import HC, version_line
 from tuxgear.hidraw import list_hidraw
 from tuxgear.model import Reading
 from tuxgear.probe import probe_text
@@ -52,11 +53,11 @@ def main(argv: list[str] | None = None) -> int:
         logging.basicConfig(level=logging.DEBUG)
 
     if args.command == "probe":
-        print(probe_text(list_hidraw()), end="")
+        print(probe_text(list_hidraw(), headsetcontrol=version_line()), end="")
         return 0
     if args.command in ("tray", "app"):
         return _tray(args.experimental, show_window=args.command == "app")
-    readings = core.scan(experimental=args.experimental)
+    readings = core.scan(experimental=args.experimental, hc=HC)
     if args.json:
         print(json.dumps([r.to_dict() for r in readings], indent=2))
     else:

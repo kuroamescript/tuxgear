@@ -14,7 +14,7 @@ def _descriptor_hex(info: HidrawInfo) -> str:
         return "(unreadable)"
 
 
-def probe_text(infos: list[HidrawInfo]) -> str:
+def probe_text(infos: list[HidrawInfo], headsetcontrol: str = "") -> str:
     blocks = []
     for i in infos:
         if i.vid != LOGITECH_VID:
@@ -25,4 +25,5 @@ def probe_text(infos: list[HidrawInfo]) -> str:
             f"{i.node}\n  id: {i.vid:04x}:{i.pid:04x}\n  name: {i.name}\n  interface: {iface}\n"
             f"  usage page: {page}\n  report ids: {sorted(i.report_ids)}\n"
             f"  descriptor: {_descriptor_hex(i)}\n")
-    return "\n".join(blocks + [HINT]) + "\n"
+    tail = [f"HeadsetControl: {headsetcontrol}\n"] if headsetcontrol else []
+    return "\n".join(blocks + tail + [HINT]) + "\n"

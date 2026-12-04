@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 from tuxgear import __version__, cli
+from tuxgear.headsetcontrol import HC
 from tuxgear.hidraw import list_hidraw
 from tuxgear.model import Battery, Reading, Tier
 from tuxgear.probe import probe_text
@@ -60,7 +61,7 @@ class CliTest(unittest.TestCase):
 
     def test_experimental_flag_passed(self):
         *_, scan = run(["--experimental"], [])
-        scan.assert_called_once_with(experimental=True)
+        scan.assert_called_once_with(experimental=True, hc=HC)
 
     def test_experimental_help_names_mouse_settings(self):
         out = io.StringIO()
@@ -124,6 +125,11 @@ class ProbeTest(unittest.TestCase):
             self.assertIn(part, text)
         self.assertNotIn("Other", text)
         self.assertTrue(text.rstrip().endswith("Paste this output into a GitHub issue to get your device supported."))
+
+    def test_probe_names_headsetcontrol(self):
+        infos = list_hidraw(self.root)
+        self.assertIn("HeadsetControl: not installed", probe_text(infos, headsetcontrol="not installed"))
+        self.assertNotIn("HeadsetControl", probe_text(infos))
 
     def test_probe_opens_no_device_node_and_only_reads(self):
         infos = list_hidraw(self.root)

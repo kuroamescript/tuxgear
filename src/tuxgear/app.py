@@ -1,4 +1,5 @@
 """One process for window and tray. A second start only asks the running one to show its window."""
+import functools
 import logging
 import os
 import sys
@@ -8,7 +9,9 @@ from PyQt6.QtGui import QIcon
 from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtWidgets import QApplication, QSystemTrayIcon
 
-from tuxgear import theme
+from tuxgear import core, theme
+from tuxgear.controls.hidpp_mouse import find_mice
+from tuxgear.headsetcontrol import HC
 from tuxgear.headset_service import HeadsetService
 from tuxgear.i18n import language
 from tuxgear.mouse_service import MouseService
@@ -131,14 +134,15 @@ def run_app(experimental: bool = False, show_window: bool = True) -> int:
     server = claim_instance(name)
     if server is None:
         return 0
-    service = ScanService(experimental)
+    service = ScanService(experimental, scan=functools.partial(core.scan, hc=HC))
     store = ProfileStore()
     try:
         store.load()
         store_error = ""
     except ProfileStoreError as e:  # the store is now "broken": nothing is written or applied, the window says why
         store_error = str(e)
-    mice = MouseService(store, experimental=lambda: service.experimental)
+    mice = MouseService(store, experimental=lambda: service.experimental,
+                        find=functools.partial(find_mice, skip=HC.owns))
     headsets = HeadsetService(store)
     sound = SoundService(store)
     window = MainWindow(service, mice, headsets, sound)

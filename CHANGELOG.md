@@ -9,6 +9,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 ### Added
 - Every device gets exactly one page. A mouse without a battery reading (for example on a cable) gets its own page and says "No battery reported". Two mice with the same name get two pages, the second named "(2)". A device that is reachable two ways, such as through the receiver and by cable, shows once.
 - DPI settings for older Logitech mice (HID++ 0x2201) and for mice without onboard profiles. Such a mouse gets its saved profile when TuxGear starts or finds it again, and "Mouse profile" sets its default DPI.
+- Logitech headsets that the optional HeadsetControl program supports show their battery. Without HeadsetControl, or with a version older than 4.x, nothing changes. `tuxgear probe` names the installed HeadsetControl version.
 
 ### Security
 - The udev rule now covers every Logitech USB and Bluetooth device, not only the listed receivers and headset, so any new Logitech device can be read and set up without changing the rule again. This includes the keyboard and mouse input of Logitech devices. After an update, install the rule again (see README, "udev rule").

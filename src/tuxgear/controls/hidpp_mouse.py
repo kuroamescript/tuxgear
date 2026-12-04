@@ -350,12 +350,12 @@ def _probe(transport, node: str, dev: int) -> MouseRef | None:
     return MouseRef(name or f"Logitech {model}", unit_id, model, node, dev)
 
 
-def find_mice(sysfs: Path = Path("/sys"), transport=transact) -> list[MouseRef]:
+def find_mice(sysfs: Path = Path("/sys"), transport=transact, skip=lambda info: False) -> list[MouseRef]:
     """Mice with HID++ DPI support. A slot that fails (broken pipe, I/O error) is skipped, a node that is gone
     too; PermissionError is raised only when no node could be used at all."""
     # Receiver slots first: connect events arrive on the receiver node, and a paired mouse's own
     # hid-logitech-dj node can refuse writes (EPIPE) while the slot still answers.
-    infos = sorted((i for i in list_hidraw(sysfs) if i.vid == VID and LONG in i.report_ids),
+    infos = sorted((i for i in list_hidraw(sysfs) if i.vid == VID and LONG in i.report_ids and not skip(i)),
                    key=lambda i: not is_receiver(i))
     mice: dict[tuple[str, str], MouseRef] = {}
     denied, usable = None, False

@@ -264,7 +264,7 @@ class AppTest(unittest.TestCase):
                 qa.return_value.exec.return_value = 7
                 self.assertEqual(app.run_app(True, show_window=show_window), 7)
                 qa.return_value.setQuitOnLastWindowClosed.assert_called_once_with(False)
-                svc.assert_called_once_with(True)
+                svc.assert_called_once_with(True, scan=mock.ANY)
                 srv.return_value.listen.assert_called_once_with()
                 mw.return_value.show_loading.assert_called_once_with()
                 svc.return_value.start_polling.assert_called_once()
@@ -365,9 +365,9 @@ class AppTest(unittest.TestCase):
             "    QTimer.singleShot(100, tray.quit_requested.emit)\n"
             "app.wire = wire\n"
             "app.instance_name = lambda: sys.argv[1]\n"
-            "app.ScanService = lambda experimental: service.ScanService(experimental, scan=slow)\n"
+            "app.ScanService = lambda experimental, scan: service.ScanService(experimental, scan=slow)\n"
             "real_mice = app.MouseService\n"  # never looks for real mice
-            "app.MouseService = lambda store, experimental: real_mice(store, experimental, find=lambda transport: [])\n"
+            "app.MouseService = lambda store, experimental, find: real_mice(store, experimental, find=lambda transport: [])\n"
             "real_headsets = app.HeadsetService\n"  # never looks for a real base
             "app.HeadsetService = lambda store: real_headsets(store, find=lambda: [])\n"
             "real_sound = app.SoundService\n"  # never runs an audio tool

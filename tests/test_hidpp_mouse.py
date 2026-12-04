@@ -511,6 +511,19 @@ class FindMiceTest(unittest.TestCase):
         hm.find_mice(self.root, transport)
         self.assertEqual(sorted(seen_devs), [1, 2, 3, 4, 5, 6])
 
+    def test_find_mice_skips_nodes_owned_by_headsetcontrol(self):
+        add_hidraw(self.root, 1, "usb1/1-1/1-1:1.2/0003:046D:0A66.0009", 0x046D, 0x0A66, "Headset", (0x10, 0x11))
+        seen = []
+
+        def transport(node, request, match, timeout=1.0):
+            seen.append(node)
+            return None
+
+        hm.find_mice(self.root, transport, skip=lambda info: info.pid == 0x0A66)
+        self.assertEqual(seen, [])
+        hm.find_mice(self.root, transport)
+        self.assertEqual(seen, ["/dev/hidraw1"])
+
     def real_layout(self, child):
         # as on a real PC: the mouse's dj child node sorts before the receiver ("hidraw12" < "hidraw8")
         add_hidraw(self.root, 8, RECEIVER, 0x046D, 0xC54D, "Logitech USB Receiver", (0x10, 0x11))

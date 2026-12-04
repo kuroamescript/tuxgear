@@ -72,14 +72,14 @@ def _just_added(node: str) -> bool:
         return False
 
 
-def _in_udev_scope(info: HidrawInfo) -> bool:
+def _in_udev_scope(info: HidrawInfo, prefixes: tuple[str, ...] = ("0003:046D:", "0005:046D:")) -> bool:
     # The shipped udev rule covers Logitech USB devices (by USB parent, so a receiver's paired-device nodes too)
     # and Logitech Bluetooth HID devices.
-    return any(part.startswith(("0003:046D:", "0005:046D:")) for part in info.hid_path.upper().split("/"))
+    return any(part.startswith(prefixes) for part in info.hid_path.upper().split("/"))
 
 
 def scan(*, experimental: bool = False, sysfs: Path = Path("/sys"), transport=transact,
-         drivers: tuple[Driver, ...] = DRIVERS, timeout: float = 1.0) -> list[Reading]:
+         drivers: tuple[Driver, ...] = DRIVERS, timeout: float = 1.0, hc=None) -> list[Reading]:
     infos = list_hidraw(sysfs)
     by_path = {}
     for info in infos:
@@ -97,12 +97,16 @@ def scan(*, experimental: bool = False, sysfs: Path = Path("/sys"), transport=tr
                                 kb.serial))
         kernel_paths.append(kb.hid_path)  # covered even when offline or unreadable
 
+    for h in hc.scan(infos) if hc else ():  # a kernel reading of the same USB id wins
+        if not any((r.vid, r.pid) == (h.vid, h.pid) for r in readings):
+            readings.append(Reading(h.name, h.vid, h.pid, Tier.DOCUMENTED, "headsetcontrol", h.status, h.battery))
+
     # hid-logitech-dj gives each paired device its own child node; query those, not the receiver.
     parents = {p for p in by_path for q in by_path if q.startswith(p + "/")}
 
     jobs = []
     for info in by_path.values():  # one entry per HID device, even with several hidraw nodes
-        if info.hid_path in parents or _covered(info, kernel_paths):
+        if info.hid_path in parents or _covered(info, kernel_paths) or (hc and hc.owns(info)):
             continue
         matching = [d for d in drivers if d.matches(info)]
         usable = [d for d in matching if experimental or not d.experimental]

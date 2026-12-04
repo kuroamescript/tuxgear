@@ -10,6 +10,7 @@ from pathlib import Path
 from tuxgear import core
 from tuxgear.core import scan
 from tuxgear.drivers import DRIVERS, Driver, NoBattery
+from tuxgear.headsetcontrol import HcHeadset
 from tuxgear.model import Battery, Tier
 
 RECEIVER = "usb1/1-1/1-1:1.2/0003:046D:C54D.0009"
@@ -70,6 +71,17 @@ def raising(exc):
 def fake_driver(id_, pid, read, experimental=False):
     return Driver(id=id_, tier=Tier.REPORTED, experimental=experimental, usb_ids=((0x046D, pid),),
                   matches=lambda info: info.pid == pid, read=read)
+
+
+class StubHc:
+    def __init__(self, headsets):
+        self.headsets = headsets
+
+    def scan(self, infos):
+        return self.headsets
+
+    def owns(self, info):
+        return any((info.vid, info.pid) == (h.vid, h.pid) for h in self.headsets)
 
 
 class JustAddedTest(unittest.TestCase):
@@ -388,6 +400,23 @@ class CoreScanTest(unittest.TestCase):
         names = [(r.name, r.source) for r in self.scan(transport=recorder())]
         self.assertEqual(names, [("Bolt Receiver", "hidpp"), ("Logitech A50 X", "astro_a50x"),
                                  ("Zeta Mouse", "kernel")])
+
+    def test_headsetcontrol_headset_becomes_reading_and_its_nodes_are_skipped(self):
+        add_hidraw(self.root, 5, "usb1/1-4/0003:046D:0A66.0007", 0x046D, 0x0A66, "Logitech G533", (0x11,))
+        calls = []
+        (r,) = self.scan(transport=recorder(None, calls), hc=StubHc([HcHeadset(
+            "Logitech G533", 0x046D, 0x0A66, frozenset(), "ok", Battery(64, False))]))
+        self.assertEqual((r.name, r.source, r.status, r.battery, r.tier),
+                         ("Logitech G533", "headsetcontrol", "ok", Battery(64, False), Tier.DOCUMENTED))
+        self.assertEqual(calls, [])  # no HID++ fallback on the headset's own node
+
+    def test_kernel_reading_wins_over_headsetcontrol_for_same_usb_id(self):
+        hid_rel = "usb1/1-4/0003:046D:0A66.0007"
+        add_hidraw(self.root, 5, hid_rel, 0x046D, 0x0A66, "Logitech G533", (0x11,))
+        add_kernel(self.root, hid_rel, "G533 kernel")
+        (r,) = self.scan(transport=recorder(None), hc=StubHc([HcHeadset(
+            "Logitech G533", 0x046D, 0x0A66, frozenset(), "ok", Battery(64, False))]))
+        self.assertEqual(r.source, "kernel")
 
     def test_no_devices(self):
         self.assertEqual(self.scan(), [])
