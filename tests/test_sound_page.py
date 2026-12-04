@@ -61,7 +61,7 @@ class SoundPageTest(unittest.TestCase):
         refreshed(self.app, self.svc)
         return page
 
-    def texts(self, items: QListWidget):
+    def texts(self, items: "QListWidget"):
         return [items.item(i).text() for i in range(items.count())]
 
     def names(self):

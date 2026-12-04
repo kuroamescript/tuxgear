@@ -15,6 +15,7 @@ try:
     from PyQt6.QtWidgets import (QAbstractButton, QApplication, QDialog, QLabel, QMessageBox, QProgressBar,
                                  QScrollArea, QStyleFactory, QWidget)
     from tuxgear import headset_service, headset_tabs, i18n, pages, service, window
+    from tuxgear.device_page import status_text
     from tuxgear.mouse_tabs import MouseSettings
     from tests.test_headset_tabs import wait_for
     from tests.test_mouse_tabs import FakeMice, make_store, state
@@ -27,7 +28,6 @@ from tests.test_headset_service import HC_REF, REF as BASE, FakeBase
 from tests.test_device_page import reading
 from tests.test_hidpp_mouse import REF, profile
 from tests.test_sound_config import wav
-from tuxgear.device_page import status_text
 from tuxgear.sound_config import EQ_NODE
 from tests.test_sound_service import G535, SPEAKERS, FakeAudio
 
