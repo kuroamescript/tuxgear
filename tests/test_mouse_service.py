@@ -822,6 +822,14 @@ class MouseServiceTest(unittest.TestCase):
         self.wait_for(lambda: len(self.got["mice"]) == 2)
         self.assertEqual(self.store.snapshot(UID)[0], Analog(5, 2, 3))
 
+    def test_edit_problem_line_of_a_mouse_without_lift_off_names_only_dpi(self):
+        self.old_mouse()
+        svc = self.service()
+        self.discovered(svc)
+        self.settle()
+        svc.set_lod(UID, 7)
+        self.assertEqual(self.got["problem"], [(UID, "DPI: the mouse does not support this value.")])
+
     def dpi_writes(self):
         return self.fake.pairs().count((0x2201, 3))
 

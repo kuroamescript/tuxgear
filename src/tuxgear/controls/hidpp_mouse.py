@@ -249,8 +249,8 @@ def restore_mouse_profile(link: MouseLink, snapshot: tuple[Analog, ...] | None) 
         got = (_mode(link), int.from_bytes(link.call(ONBOARD, 4)[:2], "big"))
         if got != (MODE_ONBOARD, 1):
             raise Mismatch(got)
-    else:  # no onboard memory: the mouse's own setting is its default DPI
-        write_dpi(link, default_dpi(link), read_dpi(link)[2])
+    elif dpi := default_dpi(link):  # no onboard memory: the mouse's own setting is its default DPI (0: unknown, keep)
+        write_dpi(link, dpi, read_dpi(link)[2])
     if analog_mismatch:
         raise analog_mismatch
 
@@ -281,6 +281,11 @@ def value_text(v) -> str:
     return str(v)
 
 
+def dpi_setting(lift_off: bool) -> str:
+    """The name of the DPI write in a problem line; a mouse with only 0x2201 has no lift-off height."""
+    return tr("DPI and lift-off height") if lift_off else tr("DPI")
+
+
 def attempt(problems: list[str], setting: str, write, show) -> bool:
     """Run one write; on failure add a problem line. NoAnswer propagates (the mouse is gone)."""
     try:
@@ -303,7 +308,7 @@ def apply_profile(link: MouseLink, p: Profile) -> list[str]:
         # a mouse without onboard profiles has no mode to leave: its settings are written directly
         if link.has(ONBOARD) and not attempt(problems, tr("Host mode"), lambda: set_host(link), _mode_text):
             return problems  # onboard mode rejects every other write
-        attempt(problems, tr("DPI and lift-off height"), lambda: write_dpi(link, dpi, p.lod),
+        attempt(problems, dpi_setting(link.has(DPI)), lambda: write_dpi(link, dpi, p.lod),
                 lambda v: dpi_text(v))
         # The report rate is not written: the measured mouse acknowledges 0x8061 fn 3 but keeps its rate.
         try:

@@ -138,7 +138,7 @@ class HeadsetService(QObject):
         state = self.requested(node)
         if state is None or getattr(state, name) == value:
             return  # never found, or nothing to change: nothing is sent
-        if not state.writable:
+        if not state.writable or (state.ref.via == "headsetcontrol" and not self._experimental()):
             self.problem.emit(node, tr('Changing settings on this headset needs "Allow changes on untested devices".'))
             return
         self._wanted.setdefault(node, {})[name] = value

@@ -19,10 +19,10 @@ OTHER_BRAND = "usb1/1-5/0003:1B1C:0C1C.0002"
 
 
 def status_json(level=64, state="BATTERY_AVAILABLE", caps=("CAP_SIDETONE", "CAP_BATTERY_STATUS", "CAP_LIGHTS", "CAP_ANC"),
-                vid="0x046d", pid="0x0a66", api=True, device_status="success"):
-    d = {"name": "HeadsetControl", "version": "4.3.0", "device_count": 1, "devices": [{
+                vid="0x046d", pid="0x0a66", api=True, device_status="success", version="4.3.0"):
+    d = {"name": "HeadsetControl", "version": version, "device_count": 1, "devices": [{
         "status": device_status, "device": "Logitech G533", "id_vendor": vid, "id_product": pid,
-        "capabilities": list(caps), "battery": {"status": state, "level": level}}]}
+        "capabilities": caps if not isinstance(caps, tuple) else list(caps), "battery": {"status": state, "level": level}}]}
     if api:
         d["api_version"] = "1.9"
     return json.dumps(d)
@@ -32,7 +32,7 @@ NO_DEVICE = '{"name":"HeadsetControl","version":"4.3.0","api_version":"1.9","dev
 
 
 def action_json(status, cap="CAP_SIDETONE"):
-    return json.dumps({"api_version": "1.9", "actions": [{"capability": cap, "status": status}], "devices": []})
+    return json.dumps({"version": "4.3.0", "api_version": "1.9", "actions": [{"capability": cap, "status": status}], "devices": []})
 
 
 class Rec:
@@ -60,7 +60,20 @@ class ParseTest(unittest.TestCase):
 
     def test_parse_status_charging_without_level(self):
         h = parse_status(status_json(-1, "BATTERY_CHARGING"), 0x046D, 0x0A66)
-        self.assertEqual((h.status, h.battery), ("ok", None))
+        self.assertEqual((h.status, h.battery), ("charging", None))
+
+    def test_parse_status_odd_field_types_do_not_raise(self):
+        for odd in (5, "CAP_SIDETONE", {"a": 1}, None):
+            h = parse_status(status_json(caps=odd), 0x046D, 0x0A66)
+            self.assertEqual(h.caps, frozenset(), odd)
+
+    def test_parse_status_without_battery_capability_is_no_battery(self):
+        h = parse_status(status_json(-1, "BATTERY_UNAVAILABLE", caps=("CAP_SIDETONE",)), 0x046D, 0x0A66)
+        self.assertEqual((h.status, h.battery, h.caps), ("no_battery", None, frozenset({"CAP_SIDETONE"})))
+
+    def test_parse_status_too_old_version_is_not_understood(self):
+        for version in ("3.9.0", "", None):
+            self.assertIsNone(parse_status(status_json(version=version), 0x046D, 0x0A66), version)
 
     def test_parse_status_unavailable(self):
         h = parse_status(status_json(-1, "BATTERY_UNAVAILABLE"), 0x046D, 0x0A66)
@@ -113,6 +126,9 @@ class VersionLineTest(unittest.TestCase):
 
     def test_current_version(self):
         self.assertEqual(self.line(status_json(vid="0xf00b", pid="0xa00c")), "4.3.0")
+
+    def test_old_version_with_api_version(self):
+        self.assertEqual(self.line(status_json(version="3.9.0"), "HeadsetControl 3.9.0\n"), "3.9.0 (too old)")
 
     def test_not_installed(self):
         self.assertEqual(self.line("x", program=None), "not installed")

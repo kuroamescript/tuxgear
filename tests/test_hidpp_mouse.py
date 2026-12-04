@@ -633,3 +633,23 @@ class OldMouseTest(unittest.TestCase):
         hm.restore_mouse_profile(self.link, None)
         self.assertEqual(self.fake.dpi, (1000, 1000))
         self.assertFalse(any(f == 0x8100 for f, _ in self.fake.pairs()))
+
+    def test_restore_keeps_dpi_when_the_default_is_zero(self):
+        self.fake.default = 0
+        hm.restore_mouse_profile(self.link, None)
+        self.assertEqual(self.fake.dpi, (800, 800))
+        self.assertNotIn((0x2201, 3), self.fake.pairs())
+
+    def test_apply_for_2202_mouse_without_onboard_feature(self):
+        fake = FakeMouse(missing=(0x8100,))
+        link = MouseLink(REF, fake)
+        fake.mode = 0  # nothing to leave: host writes are accepted
+        self.assertEqual(hm.apply_profile(link, profile(analog=())), [])
+        self.assertEqual(fake.dpi, (1600, 1600))
+        self.assertFalse(any(f == 0x8100 for f, _ in fake.pairs()))
+
+    def test_apply_problem_line_names_only_dpi_without_lift_off(self):
+        orig = self.fake.handle
+        self.fake.handle = lambda f, n, p: (orig(f, n, p) if (f, n) != (0x2201, 3) else (setattr(self.fake, "dpi", (1200, 1200)) or b""))
+        with mock.patch.dict("os.environ", ENGLISH):
+            self.assertEqual(hm.apply_profile(self.link, profile(analog=())), ["DPI: the mouse reports 1200 DPI."])

@@ -338,6 +338,13 @@ class TargetTest(unittest.TestCase):
             path.write_text("context.modules = [ ]\n")
             self.assertIsNone(conf_target(path))
 
+    def test_conf_target_survives_a_hand_edited_conf(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "x.conf"
+            for raw in (b'target.object = "a\\qb"', b'target.object = "\xff"'):
+                path.write_bytes(raw)
+                self.assertIsNone(conf_target(path), raw)
+
 
 if __name__ == "__main__":
     unittest.main()

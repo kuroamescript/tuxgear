@@ -401,6 +401,17 @@ class HeadsetServiceTest(unittest.TestCase):
         self.assertEqual(self.got["problem"], [(self.node(),
                          'Changing settings on this headset needs "Allow changes on untested devices".')])
 
+    def test_write_refused_when_changes_were_switched_off_after_discovery(self):
+        svc = self.hc_service()
+        (state,) = self.discovered(svc)
+        self.assertTrue(state.writable)
+        self.allowed = False
+        svc.set_brightness(self.node(), 100)
+        self.settle()
+        self.hc.assert_not_called()
+        self.assertEqual(self.got["problem"], [(self.node(),
+                         'Changing settings on this headset needs "Allow changes on untested devices".')])
+
     def test_sidetone_step_sent_as_headsetcontrol_level(self):
         svc = self.hc_service()
         self.discovered(svc)

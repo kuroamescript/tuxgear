@@ -19,7 +19,7 @@ from tuxgear.sound_tab import outputs
 from tuxgear.tray import status_label, tier_label, battery_text
 from tuxgear.widgets import control, focus_stops, new_form, plain_tip, tone, wrapping_label
 
-STATUS_COLOURS = {"ok": theme.OK, "no_response": theme.WARN, "no_permission": theme.ERROR, "disabled": theme.DISABLED}
+STATUS_COLOURS = {"ok": theme.OK, "charging": theme.OK, "no_response": theme.WARN, "no_permission": theme.ERROR, "disabled": theme.DISABLED}
 
 
 def untested_note() -> str:
@@ -55,7 +55,7 @@ def detail_rows(r: Reading, mouse: MouseState | None = None) -> list[tuple[str, 
 
 
 # shortcut: the kind comes from the driver id or a matching mouse; upgrade when a Reading carries its kind.
-HEADSET_SOURCES = {"astro_a50x", "pipewire"}
+HEADSET_SOURCES = {"astro_a50x", "pipewire", "headsetcontrol"}
 
 
 def mouse_controls(mouse: MouseState) -> tuple[bool, bool, bool]:
@@ -63,9 +63,11 @@ def mouse_controls(mouse: MouseState) -> tuple[bool, bool, bool]:
     return mouse.writable, mouse.answering, mouse.lod in LOD_CHOICES  # a level not offered has no lift-off row
 
 
-def device_kind(reading: Reading, mouse: MouseState | None, headset: HeadsetState | None = None) -> str:
+def device_kind(reading: Reading, mouse: MouseState | None, headset: HeadsetState | None = None,
+                sound: bool = False) -> str:
+    """sound: the page owns the Sound section, which only a headset has."""
     return ("mouse" if mouse is not None
-            else "headset" if headset is not None or reading.source in HEADSET_SOURCES else "")
+            else "headset" if headset is not None or sound or reading.source in HEADSET_SOURCES else "")
 
 
 def device_key(reading: Reading, mouse: MouseState | None) -> str:
@@ -87,8 +89,8 @@ def sound_placeholder(target: Target) -> Reading:
 
 
 def pair(readings: list[Reading], mice: list[MouseState]) -> list[tuple[Reading, MouseState | None]]:
-    """Each reading with its mouse: by unit id first, then a reading without unit id by name; a mouse left over gets
-    a placeholder reading. Sorted by name, then unit id, so the order is the same on every scan."""
+    """Each reading with its mouse: by unit id first, then by name (a reading without unit id; one whose unit id no
+    mouse has only if exactly one mouse left has its name); a mouse left over gets a placeholder reading. Sorted by name, then unit id, so the order is the same on every scan."""
     free, out = list(mice), []
     for r in readings:
         m = next((m for m in free if r.unit_id and m.ref.unit_id == r.unit_id), None)
@@ -96,10 +98,13 @@ def pair(readings: list[Reading], mice: list[MouseState]) -> list[tuple[Reading,
             free.remove(m)
         out.append([r, m])
     for pr in out:
-        if pr[1] is None and not pr[0].unit_id:
-            pr[1] = next((m for m in free if m.ref.name == pr[0].name), None)
-            if pr[1] is not None:
-                free.remove(pr[1])
+        if pr[1] is not None:
+            continue
+        same = [m for m in free if m.ref.name == pr[0].name]
+        # a unit id no mouse knows pairs by name only when that name is unambiguous
+        if same and (not pr[0].unit_id or (len(same) == 1 and all(m.ref.unit_id != pr[0].unit_id for m in mice))):
+            pr[1] = same[0]
+            free.remove(same[0])
     out += [[placeholder(m), m] for m in free]
     out.sort(key=lambda pr: (pr[0].name, (pr[1].ref.unit_id if pr[1] else pr[0].unit_id) or ""))
     return [tuple(pr) for pr in out]
@@ -123,7 +128,7 @@ def untested(reading: Reading, mouse: MouseState | None, headset: HeadsetState |
 class DeviceHeader(QFrame):
     """Drawing of the device kind, name, status and battery glyph."""
 
-    def __init__(self, reading: Reading, mouse: MouseState | None = None, headset: HeadsetState | None = None) -> None:
+    def __init__(self, reading: Reading, kind: str) -> None:
         super().__init__()
         self.setObjectName("card")
         self.reading = reading
@@ -133,7 +138,7 @@ class DeviceHeader(QFrame):
         top.setContentsMargins(20, 20, 20, 20)
         top.setSpacing(20)
         # unknown kind: no picture rather than a wrong one
-        self.icon = theme.illustration(device_kind(reading, mouse, headset))
+        self.icon = theme.illustration(kind)
         if self.icon is not None:
             top.addWidget(self.icon, 0, Qt.AlignmentFlag.AlignTop)
         info = QVBoxLayout()
@@ -190,7 +195,8 @@ class DevicePage(QWidget):
                  on_setup_surround=None, details_open: bool = False) -> None:
         super().__init__()
         self.reading, self.scan = reading, scan
-        self.key, self.kind = device_key(reading, mouse), device_kind(reading, mouse, headset)
+        self.key = device_key(reading, mouse)
+        self.kind = device_kind(reading, mouse, headset, sound_state is not None)
         self.unit_id = mouse.ref.unit_id if mouse is not None else None
         self.node = headset.ref.node if headset is not None else None
         self.writable = headset.writable if headset is not None else None
@@ -199,7 +205,7 @@ class DevicePage(QWidget):
         self._box = QVBoxLayout(self)
         self._box.setContentsMargins(0, 0, 0, 0)
         self._box.setSpacing(theme.GAP)
-        self.header = DeviceHeader(reading, mouse, headset)
+        self.header = DeviceHeader(reading, self.kind)
         self._box.addWidget(self.header)
         if mouse is not None and not mouse.answering:
             self._box.addWidget(tone(wrapping_label(tr("The mouse does not answer. Switch it on or move it.")),
@@ -265,7 +271,7 @@ class DevicePage(QWidget):
         self._fill_details(detail_rows(reading, mouse))
         if reading == self.reading:
             return
-        header = DeviceHeader(reading, mouse, headset)
+        header = DeviceHeader(reading, self.kind)
         self._box.replaceWidget(self.header, header)
         self.header.setParent(None)  # out of the tree now, so lookups and the focus chain never see it
         self.header.deleteLater()

@@ -22,7 +22,7 @@ class Reading:
     pid: int
     tier: Tier
     source: str  # "kernel" or a driver id
-    status: str  # "ok" | "no_response" | "no_permission" | "disabled"
+    status: str  # "ok" | "charging" | "no_response" | "no_permission" | "disabled" | "no_battery"
     battery: Battery | None
     unit_id: str | None = None  # internal serial number, never exported: it is personal data
 

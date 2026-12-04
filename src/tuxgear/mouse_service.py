@@ -16,7 +16,7 @@ from PyQt6.QtCore import QObject, pyqtSignal
 
 from tuxgear.controls.hidpp_mouse import (
     ANALOG, LOD_CHOICES, ONBOARD, RATE, VERIFIED_MICE, CommandRefused, HidppError, Mismatch, MouseLink, MouseRef,
-    NoAnswer, UnusableValue, analog_caps, analog_text, apply_profile, attempt, check_unit, dpi_choices, dpi_text,
+    NoAnswer, UnusableValue, analog_caps, analog_text, apply_profile, attempt, check_unit, dpi_choices, dpi_setting, dpi_text,
     find_mice, onboard, rate_choices, read_analog, read_dpi, read_rate, restore_mouse_profile, value_text, write_analog,
     write_dpi)
 from tuxgear.drivers.hidpp import LONG, SHORT
@@ -317,7 +317,7 @@ class MouseService(QObject):
                 back.append(state)
             # Only onboard values are the mouse's own (a mouse without 0x8100 always is): the snapshot
             # "Mouse profile" restores later.
-            if (not self.store.broken and (state.onboard or not state.onboard_profiles) and state.analog 
+            if (not self.store.broken and (state.onboard or not state.onboard_profiles) and state.analog
                     and self.store.snapshot(uid) is None):
                 try:
                     self.store.set_snapshot(uid, state.analog)
@@ -473,7 +473,7 @@ class MouseService(QObject):
         if state is None:
             return
         if key == "dpi":
-            setting = tr("DPI and lift-off height")
+            setting = dpi_setting(state.lod in LOD_CHOICES)
         else:
             b = key[1]
             setting = (tr("Left button"), tr("Right button"))[b] if 0 <= b < 2 else tr("Buttons")

@@ -18,7 +18,7 @@ from tuxgear.hidraw import HidrawInfo
 from tuxgear.model import Battery
 
 TIMEOUT = 5.0
-CAP_SIDETONE, CAP_LIGHTS = "CAP_SIDETONE", "CAP_LIGHTS"
+CAP_SIDETONE, CAP_LIGHTS, CAP_BATTERY = "CAP_SIDETONE", "CAP_LIGHTS", "CAP_BATTERY_STATUS"
 LOCK = threading.Lock()  # held by every call: a scan's read and a click's write never overlap
 LOGITECH_VID, A50X = 0x046D, (0x046D, 0x0B0B)  # the A50 X has its own driver
 _FLAG_CAP = {"-s": CAP_SIDETONE, "-l": CAP_LIGHTS}
@@ -31,7 +31,7 @@ class HcHeadset:
     vid: int
     pid: int
     caps: frozenset[str]  # only CAP_SIDETONE / CAP_LIGHTS are kept
-    status: str  # "ok" | "no_response"
+    status: str  # "ok" | "charging" | "no_battery" | "no_response"
     battery: Battery | None
 
 
@@ -68,9 +68,10 @@ def _load(text: str | None) -> dict | None:
 
 
 def _modern(text: str | None) -> dict | None:
-    """The answer of a HeadsetControl that states an API version (4.x); older ones are not understood."""
+    """The answer of a HeadsetControl that states an API version and is 4.x or newer; others are not understood."""
     data = _load(text)
-    return data if data is not None and "api_version" in data else None
+    major = str(data.get("version", "")).split(".")[0] if data else ""
+    return data if data is not None and "api_version" in data and major.isdigit() and int(major) >= 4 else None
 
 
 def _hex(value) -> int | None:
@@ -88,17 +89,21 @@ def parse_status(text: str, vid: int, pid: int) -> HcHeadset | None:
     for dev in devices:
         if not isinstance(dev, dict) or (_hex(dev.get("id_vendor")), _hex(dev.get("id_product"))) != (vid, pid):
             continue
-        caps = frozenset(c for c in dev.get("capabilities") or () if c in (CAP_SIDETONE, CAP_LIGHTS))
+        raw = dev.get("capabilities")
+        raw = raw if isinstance(raw, list) else []
+        caps = frozenset(c for c in raw if c in (CAP_SIDETONE, CAP_LIGHTS))
         bat = dev.get("battery") if isinstance(dev.get("battery"), dict) else {}
         level = bat.get("level")
         state = bat.get("status")
         status, battery = "no_response", None
-        if dev.get("status") == "success" and state in ("BATTERY_AVAILABLE", "BATTERY_CHARGING"):
+        if CAP_BATTERY not in raw:
+            status = "no_battery"
+        elif dev.get("status") == "success" and state in ("BATTERY_AVAILABLE", "BATTERY_CHARGING"):
             charging = state == "BATTERY_CHARGING"
             if isinstance(level, int) and 0 <= level <= 100:
                 status, battery = "ok", Battery(level, charging)
             elif charging:
-                status = "ok"  # charging, level not reported
+                status = "charging"  # level not reported
         return HcHeadset(str(dev.get("device") or "Headset"), vid, pid, caps, status, battery)
     return None
 
@@ -160,7 +165,7 @@ class HcSource:
             data = _load(text) if text is not None else None
             if headset:
                 known[key] = headset
-            elif data is not None and ("api_version" not in data or data.get("device_count") == 0):
+            elif data is not None and (_modern(text) is None or data.get("device_count") == 0):
                 self._unsupported.add(key)  # an old HeadsetControl or no such headset: not asked again this session
             elif key in self._known:
                 known[key] = replace(self._known[key], status="no_response", battery=None)

@@ -43,6 +43,9 @@ class TrayTest(unittest.TestCase):
         r = reading(None, status="no_response", tier=Tier.REPORTED)
         self.assertEqual(tray.format_reading(r), "Mouse: no response [reported]")
 
+    def test_format_reading_charging_without_percent(self):
+        self.assertEqual(tray.format_reading(reading(None, status="charging")), "Mouse: charging [verified]")
+
     def test_lowest_percent_ignores_missing(self):
         rs = [reading(50), reading(None, "no_response"), reading(17)]
         self.assertEqual(tray.lowest_percent(rs), 17)

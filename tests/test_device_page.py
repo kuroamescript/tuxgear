@@ -93,6 +93,13 @@ class DevicePageTest(unittest.TestCase):
             ("Prüfstufe Einstellungen", "verifiziert"), ("Abtastrate", "1000 Hz")])
         self.assertEqual(device_page.detail_rows(r, untested)[3], ("Prüfstufe Einstellungen", "ungetestet"))
 
+    def test_pair_unknown_unit_id_by_name_only_when_unambiguous(self):
+        r = replace(reading("G305", 50), unit_id="11223344")
+        one = state(ref=replace(REF, name="G305", unit_id="0BADCAFE"))
+        two = state(ref=replace(REF, name="G305", unit_id="1A2B3C4D"))
+        self.assertEqual([(a.name, b is one) for a, b in device_page.pair([r], [one])], [("G305", True)])
+        self.assertEqual(len(device_page.pair([r], [one, two])), 3)  # no merge: the reading and two placeholders
+
     def test_pair_by_unit_id_then_name_then_placeholder(self):
         x2 = replace(mouse_reading(), name="PRO X2 SUPERSTRIKE", unit_id=REF.unit_id)
         x2_mouse = state(ref=replace(REF, name="Logitech X2 SUPERSTRIKE"))
@@ -140,6 +147,8 @@ class DevicePageTest(unittest.TestCase):
         self.assertEqual(device_page.device_kind(reading(source="astro_a50x"), None), "headset")
         self.assertEqual(device_page.device_kind(reading(), state()), "mouse")
         self.assertEqual(device_page.device_kind(reading(), None), "")
+        self.assertEqual(device_page.device_kind(reading(), None, sound=True), "headset")  # owns the Sound section
+        self.assertEqual(device_page.device_kind(reading(), state(), sound=True), "mouse")
         self.assertEqual(device_page.device_key(mouse_reading(), state()), REF.unit_id)
         self.assertEqual(device_page.device_key(reading("A50 X"), None), "A50 X")
         page = self.mouse_page()
@@ -309,7 +318,7 @@ class DevicePageTest(unittest.TestCase):
         r = reading("G535", 80, pid=0x0A66, source="headsetcontrol")
         ref = HeadsetRef("G535", "headsetcontrol:046d:0a66", "046d:0a66", ("brightness",), (0, 100), "headsetcontrol")
         self.assertEqual(device_page.device_kind(r, None, HeadsetState(ref, None, None)), "headset")
-        self.assertEqual(device_page.device_kind(r, None), "")
+        self.assertEqual(device_page.device_kind(r, None), "headset")  # battery only: still a headset
         self.assertFalse(device_page.untested(r, None, HeadsetState(ref, None, None)))
         self.assertTrue(device_page.untested(r, None, HeadsetState(ref, None, None, writable=False)))
         self.assertIn(("Source", "HeadsetControl"), device_page.detail_rows(r))

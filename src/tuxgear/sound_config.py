@@ -154,10 +154,10 @@ def conf_target(path: Path = CONF_PATH) -> str | None:
     """The sink the conf on disk plays into, or None when there is no conf or it names none."""
     try:
         text = Path(path).read_text(encoding="utf-8")
-    except OSError:
+        m = re.search(r'target\.object\s*=\s*("(?:[^"\\]|\\.)*")', text)
+        return json.loads(m.group(1)) if m else None
+    except (OSError, ValueError):  # unreadable, not UTF-8 or a bad escape: as if there were no conf
         return None
-    m = re.search(r'target\.object\s*=\s*("(?:[^"\\]|\\.)*")', text)
-    return json.loads(m.group(1)) if m else None
 
 
 def _linear(db: float) -> str:

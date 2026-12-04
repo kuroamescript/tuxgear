@@ -129,9 +129,13 @@ def scan(*, experimental: bool = False, sysfs: Path = Path("/sys"), transport=tr
                 continue  # nothing to show, or a node the shipped udev rule cannot open anyway
             readings.append(Reading(info.name, info.vid, info.pid, d.tier, d.id, status, battery, unit_id))
 
-    seen, unique = set(), []
-    for r in readings:  # kernel readings come first, so they win over a driver reading of the same unit
-        if r.unit_id is None or r.unit_id not in seen:
+    unique, by_unit = [], {}
+    for r in readings:  # kernel readings come first; of one unit the first "ok" wins, else the first
+        first = by_unit.get(r.unit_id) if r.unit_id is not None else None
+        if first is None:
             unique.append(r)
-            seen.add(r.unit_id)
+            if r.unit_id is not None:
+                by_unit[r.unit_id] = r
+        elif first.status != "ok" and r.status == "ok":
+            unique[unique.index(first)] = by_unit[r.unit_id] = r
     return sorted(unique, key=lambda r: r.name)
