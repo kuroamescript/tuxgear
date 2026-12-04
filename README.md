@@ -113,7 +113,8 @@ After an update, install the rule again with the same commands: the rule now cov
 | Logitech PRO X2 SUPERSTRIKE (mouse settings: DPI stages, lift-off, analog buttons) | 046d:40bd via receiver 046d:c54d | hidpp mouse settings | verified |
 | Logitech HID++ mice with adjustable DPI (0x2201): DPI stages, no lift-off | via receiver or cable | hidpp mouse settings | documented |
 | Logitech headsets supported by HeadsetControl (battery, sidetone, lights) | any Logitech USB ID | headsetcontrol | documented |
-| Logitech HID++ 2.0 mice/keyboards (via kernel `power_supply` or the `hidpp` fallback) | 046d:c52b, c548, c54d, c539, c53a (receivers) | hidpp | documented |
+| Logitech HID++ 2.0 mice/keyboards (via kernel `power_supply` or the `hidpp` fallback) | receivers bound to the `logitech-djreceiver` driver, or 046d:c52b, c548, c54d, c539, c53a | hidpp | documented |
+| Logitech Bluetooth HID++ devices (battery through the kernel `power_supply`) | any Logitech Bluetooth ID | kernel | documented |
 
 Devices the kernel already reports are read through `power_supply`. The PRO X2 SUPERSTRIKE on a Lightspeed receiver was read this way on the author's machine.
 
@@ -138,6 +139,8 @@ Is your device missing or shows a wrong value? Run `tuxgear probe` and paste its
 - Headset settings cannot be read back from the base station, so the window may differ from the real value if you changed it elsewhere.
 - Mouse settings are lost when the mouse is switched off. TuxGear applies them again on the next connect, but only while it is running, "Load the saved profile when the mouse connects" is on, a saved profile is active, and the mouse is verified or "Allow changes on untested devices" is on.
 - Sound works only with a Logitech USB headset, one at a time, and with PipeWire. A Logitech USB speaker counts as a headset. Without `pw-cli`, `pw-dump`, `pactl` or `systemctl` the Sound section is hidden.
+- HeadsetControl can take up to 5 seconds per call, so a search can take a while when a Logitech USB headset does not answer.
+- When you switch to another headset and restart TuxGear before the audio, the restart prompt is not shown again: restart the audio from the Sound section.
 - Changing the surround profiles needs a PipeWire restart, which cuts Discord's audio until you restart Discord.
 - TuxGear does not remap buttons or record macros. The PRO X2 SUPERSTRIKE has no HID++ feature to remap its own buttons, so this has to happen in the Linux input system: use [input-remapper](https://github.com/sezanzeb/input-remapper). TuxGear does not touch the input devices that input-remapper uses.
 
