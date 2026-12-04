@@ -211,12 +211,19 @@ STRINGS: dict[str, str] = {
         "Raumklang-Profil „{name}“ entfernen? Die WAV-Datei bleibt erhalten.",
     "Logitech devices on Linux": "Logitech-Geräte unter Linux",
     "Version {version}": "Version {version}",
-    "What TuxGear may change, and when your profile loads.":
-        "Was TuxGear ändern darf und wann dein Profil geladen wird.",
+    "What TuxGear may change, when your profile loads, and the language.":
+        "Was TuxGear ändern darf, wann dein Profil geladen wird und welche Sprache gilt.",
+    "Language": "Sprache",
+    "System language": "Systemsprache",
+    "The new language shows after TuxGear restarts.": "Die neue Sprache erscheint nach einem Neustart von TuxGear.",
+    "Restart TuxGear": "TuxGear neu starten",
 }
 
 
-def _language() -> str:
+_override: str | None = None
+
+
+def system_language() -> str:
     for var in ("LC_ALL", "LC_MESSAGES", "LANG"):
         value = os.environ.get(var)
         if value:
@@ -224,11 +231,17 @@ def _language() -> str:
     return "en"
 
 
+def set_language(code: str | None) -> None:
+    """Chosen in Settings; None follows the system language."""
+    global _override
+    _override = code
+
+
 def language() -> str:
-    return _language()
+    return _override or system_language()
 
 
 def tr(text: str, lang: str | None = None) -> str:
-    if (lang or _language()) != "de":
+    if (lang or language()) != "de":
         return text
     return STRINGS.get(text, text)

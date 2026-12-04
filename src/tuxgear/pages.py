@@ -5,12 +5,13 @@ from pathlib import Path
 from PyQt6 import sip
 from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtGui import QIcon
-from PyQt6.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QInputDialog, QLabel, QMenu, QMessageBox,
+from PyQt6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QHBoxLayout, QInputDialog, QLabel, QMenu, QMessageBox,
                              QPushButton, QStyle, QStyleOptionButton, QToolButton, QVBoxLayout, QWidget)
 
-from tuxgear.i18n import tr
+from tuxgear.i18n import language, system_language, tr
 from tuxgear.profiles import Profile, ProfileStoreError, store_problem
-from tuxgear.widgets import control, tone, value_label, wheel_needs_focus, wrapping_label
+from tuxgear.widgets import (OptionRow, control, option_button, section_label, tone, value_label,
+                             wheel_needs_focus, wrapping_label)
 
 PROC = Path("/proc")
 RULE_DIRS = (Path("/etc/udev/rules.d"), Path("/usr/lib/udev/rules.d"))
@@ -254,6 +255,10 @@ class ProfileRow(QWidget):
         self._done()
 
 
+LANGUAGES = ((None, "System language"), ("de", "Deutsch"), ("en", "English"))  # language names are never translated
+RESTART_CODE = 75  # exit code of the event loop that asks run_app to start TuxGear again
+
+
 class SettingsPage(QWidget):
     """App-wide switches, and hints about what keeps profiles from working; a hint shows only while true."""
 
@@ -287,8 +292,21 @@ class SettingsPage(QWidget):
                                                         self.auto_apply).left()
         for line in (self.experimental_line, self.solaar_hint):
             line.setIndent(indent)
+        self.language_group = QButtonGroup(self)  # button id = index in LANGUAGES
+        buttons = []
+        for i, (code, text) in enumerate(LANGUAGES):
+            text = tr(text) if code is None else text
+            b = option_button(text, f"{tr('Language')} {text}")
+            self.language_group.addButton(b, i)
+            buttons.append(b)
+        self.language_options = OptionRow(buttons, 3)
+        self.language_group.idClicked.connect(self._language)
+        self.restart_line = tone(wrapping_label(tr("The new language shows after TuxGear restarts.")), "muted")
+        self.restart_button = control(QPushButton(tr("Restart TuxGear")), tr("Restart TuxGear"))
+        self.restart_button.clicked.connect(lambda: QApplication.exit(RESTART_CODE))
         for w in (self.store_error, self.udev_hint, self.experimental, self.experimental_line, self.auto_apply,
-                  self.solaar_hint):
+                  self.solaar_hint, section_label(tr("Language")), self.language_options, self.restart_line,
+                  self.restart_button):
             box.addWidget(w)
         box.addStretch()
         self._show_store()
@@ -305,6 +323,19 @@ class SettingsPage(QWidget):
         self.auto_apply.setChecked(self.store.auto_apply)
         self.auto_apply.blockSignals(False)
         self.auto_apply.setEnabled(not self.store.broken)  # nothing can be saved to an unreadable file
+        for b in self.language_options.buttons:
+            b.setEnabled(not self.store.broken)
+        self.language_group.button([c for c, _ in LANGUAGES].index(self.store.language)).setChecked(True)
+        pending = (self.store.language or system_language()) != language()
+        self.restart_line.setVisible(pending)
+        self.restart_button.setVisible(pending)
+
+    def _language(self, index: int) -> None:
+        try:
+            self.store.set_language(LANGUAGES[index][0])
+        except ProfileStoreError as e:
+            self._store_failed(str(e))
+        self._show_store()  # a refused save leaves the options as they were
 
     def _auto_apply(self, value: bool) -> None:
         self.mice.set_auto_apply(value)

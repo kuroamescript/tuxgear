@@ -491,6 +491,54 @@ class SettingsPageTest(unittest.TestCase):
         self.assertEqual(page.store_error.text(), f"Profiles cannot be read: {broken.path}: bad JSON. "
                          "TuxGear does not change this file. Fix or remove it, then restart TuxGear.")
 
+    def _language_button(self, page, text):
+        return next(b for b in page.language_options.buttons if b.text() == text)
+
+    def test_language_options_follow_store(self):
+        store = make_store(self)
+        store.language = "en"
+        page, _, _ = self.make(store=store)
+        self.assertEqual([b.text() for b in page.language_options.buttons], ["System language", "Deutsch", "English"])
+        self.assertTrue(self._language_button(page, "English").isChecked())
+
+    def test_choosing_language_saves_and_shows_restart(self):
+        from tuxgear import i18n
+        self.addCleanup(i18n.set_language, None)
+        i18n.set_language("en")  # the running language, fixed at start
+        store = make_store(self)
+        page, _, _ = self.make(store=store)
+        self.assertFalse(page.restart_button.isVisible())
+        self._language_button(page, "Deutsch").click()
+        self.assertEqual(store.language, "de")
+        self.assertTrue(page.restart_line.isVisible())
+        self.assertEqual(page.restart_line.text(), "The new language shows after TuxGear restarts.")
+        self.assertEqual(page.restart_button.text(), "Restart TuxGear")
+        self.assertTrue(page.restart_button.isVisible())
+        self._language_button(page, "English").click()  # the language already shown: nothing to restart
+        self.assertFalse(page.restart_line.isVisible())
+        self.assertFalse(page.restart_button.isVisible())
+        with mock.patch.dict(os.environ, {"LC_ALL": "de_DE.UTF-8"}):
+            self._language_button(page, "System language").click()
+            self.assertIsNone(store.language)
+            self.assertTrue(page.restart_button.isVisible())  # the system says German, TuxGear shows English
+        self._language_button(page, "System language").click()
+        self.assertFalse(page.restart_button.isVisible())
+
+    def test_restart_button_exits_with_restart_code(self):
+        page, _, _ = self.make()
+        self._language_button(page, "Deutsch").click()
+        with mock.patch.object(pages.QApplication, "exit") as leave:
+            page.restart_button.click()
+        leave.assert_called_once_with(pages.RESTART_CODE)
+
+    def test_language_disabled_when_store_broken(self):
+        broken = ProfileStore(self.root / "broken.json")
+        broken.path.write_text("[")
+        with self.assertRaises(ProfileStoreError):
+            broken.load()
+        page, _, _ = self.make(store=broken)
+        self.assertFalse(any(b.isEnabled() for b in page.language_options.buttons))
+
 
 @unittest.skipIf(pages is None, "PyQt6 not installed")
 class PagesAccessibilityTest(unittest.TestCase):

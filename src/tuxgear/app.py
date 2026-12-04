@@ -9,13 +9,14 @@ from PyQt6.QtGui import QIcon
 from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtWidgets import QApplication, QSystemTrayIcon
 
-from tuxgear import core, theme
+from tuxgear import core, i18n, theme
 from tuxgear.controls.astro_a50x import find_headsets
 from tuxgear.controls.hidpp_mouse import find_mice
 from tuxgear.headsetcontrol import HC
 from tuxgear.headset_service import HeadsetService, headsetcontrol_refs
 from tuxgear.i18n import language
 from tuxgear.mouse_service import MouseService
+from tuxgear.pages import RESTART_CODE
 from tuxgear.profiles import ProfileStore, ProfileStoreError
 from tuxgear.service import ScanService
 from tuxgear.sound_service import SoundService
@@ -57,6 +58,9 @@ class InstanceServer(QObject):
         # Only called when nobody answered, so an existing socket file is left over from a crash.
         QLocalServer.removeServer(self.name)
         return self._server.listen(self.name)
+
+    def close(self) -> None:
+        self._server.close()
 
     def _accept(self) -> None:
         while (sock := self._server.nextPendingConnection()) is not None:
@@ -121,6 +125,11 @@ def install_qt_translator(app: QApplication) -> QTranslator | None:
     return translator
 
 
+def restart_argv(argv0: str, experimental: bool) -> list[str]:
+    # "app": the restart was asked from the window, so the window opens again, whatever started this process
+    return [sys.executable, argv0, "app"] + (["--experimental"] if experimental else [])
+
+
 def run_app(experimental: bool = False, show_window: bool = True) -> int:
     name = instance_name()
     if signal_running_instance(name):
@@ -130,18 +139,19 @@ def run_app(experimental: bool = False, show_window: bool = True) -> int:
     app.setWindowIcon(QIcon.fromTheme("battery"))
     app.setQuitOnLastWindowClosed(False)
     theme.apply(app)  # before any window: style, font, palette and stylesheet are read when a widget is polished
-    qt_translator = install_qt_translator(app)  # noqa: F841 (kept alive for the whole run)
-    # Listen before building the window and tray so the gap in which a second start sees nobody stays short.
-    server = claim_instance(name)
-    if server is None:
-        return 0
-    service = ScanService(experimental, scan=functools.partial(core.scan, hc=HC))
     store = ProfileStore()
     try:
         store.load()
         store_error = ""
     except ProfileStoreError as e:  # the store is now "broken": nothing is written or applied, the window says why
         store_error = str(e)
+    i18n.set_language(store.language)  # before the Qt translator and the first tr()
+    qt_translator = install_qt_translator(app)  # noqa: F841 (kept alive for the whole run)
+    # Listen before building the window and tray so the gap in which a second start sees nobody stays short.
+    server = claim_instance(name)
+    if server is None:
+        return 0
+    service = ScanService(experimental, scan=functools.partial(core.scan, hc=HC))
     mice = MouseService(store, experimental=lambda: service.experimental,
                         find=functools.partial(find_mice, skip=HC.owns))
     headsets = HeadsetService(store, find=lambda: find_headsets() + headsetcontrol_refs(HC.known()),
@@ -170,4 +180,7 @@ def run_app(experimental: bool = False, show_window: bool = True) -> int:
     sound.stop()  # also writes an equalizer change still waiting for its write
     # A scan still running would emit on the service after it is freed with this frame and crash the process.
     QThreadPool.globalInstance().waitForDone()
+    if rc == RESTART_CODE:
+        server.close()
+        os.execv(sys.executable, restart_argv(sys.argv[0], service.experimental))
     return rc

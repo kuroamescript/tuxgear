@@ -15,7 +15,7 @@ try:
     from PyQt6.QtCore import QDir, QLockFile
     from PyQt6.QtNetwork import QLocalServer, QLocalSocket
     from PyQt6.QtWidgets import QApplication, QSystemTrayIcon
-    from tuxgear import app, headset_service, mouse_service, profiles, service, tray, window
+    from tuxgear import app, i18n, headset_service, mouse_service, profiles, service, tray, window
 except ImportError:
     app = None
 
@@ -33,6 +33,7 @@ class AppTest(unittest.TestCase):
     def setUp(self):
         self._lang = os.environ.get("LC_ALL")
         os.environ["LC_ALL"] = "en_US.UTF-8"
+        self.addCleanup(i18n.set_language, None)  # run_app sets the language override
         self.name = f"tuxgear-test-{os.getpid()}-{id(self)}"
         self.addCleanup(QLocalServer.removeServer, self.name)
         self.lock_path = os.path.join(QDir.tempPath(), self.name + ".lock")
@@ -123,6 +124,31 @@ class AppTest(unittest.TestCase):
         self.assertLess(calls.index("listen"), calls.index("MainWindow"))
         self.assertLess(calls.index("listen"), calls.index("Tray"))
         self.assertLess(calls.index("QApplication"), calls.index("InstanceServer"))
+
+    def test_restart_argv_keeps_experimental(self):
+        self.assertEqual(app.restart_argv("/x/bin/tuxgear", True),
+                         [sys.executable, "/x/bin/tuxgear", "app", "--experimental"])
+        self.assertEqual(app.restart_argv("/x/bin/tuxgear", False), [sys.executable, "/x/bin/tuxgear", "app"])
+
+    def test_saved_language_set_before_qt_translator(self):
+        calls = []
+        server = mock.MagicMock()
+        store = mock.MagicMock(language="en")
+        store.load.side_effect = lambda: calls.append("load")
+        with mock.patch.object(app, "instance_name", return_value=self.name), \
+                mock.patch.object(app, "signal_running_instance", return_value=False), \
+                mock.patch.object(app, "QApplication", mock.MagicMock()), \
+                mock.patch.object(app, "InstanceServer", lambda name: server), \
+                mock.patch.object(app, "ProfileStore", lambda: store), \
+                mock.patch.object(app, "ScanService", mock.MagicMock()), \
+                mock.patch.object(app, "MainWindow", mock.MagicMock()), \
+                mock.patch.object(app, "Tray", mock.MagicMock()), \
+                mock.patch.object(app, "install_qt_translator", lambda a: calls.append("translator")), \
+                mock.patch.object(app.i18n, "set_language", lambda c: calls.append(("set", c))), \
+                mock.patch.object(app.os, "execv") as execv:
+            app.run_app()
+        self.assertEqual(calls[:3], ["load", ("set", "en"), "translator"])
+        execv.assert_not_called()
 
     def test_second_start_after_lock_resignals_instead_of_removing_live_socket(self):
         # Start A holds the lock and has just begun listening; start B checked before A listened.

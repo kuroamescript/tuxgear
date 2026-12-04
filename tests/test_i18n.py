@@ -43,3 +43,20 @@ class I18nTest(unittest.TestCase):
             self.assertEqual(tr("Quit"), "Beenden")
         with mock.patch.dict("os.environ", {"LC_ALL": "en_US.UTF-8", "LANG": "de_DE.UTF-8"}):
             self.assertEqual(tr("Quit"), "Quit")
+
+    def test_set_language_overrides_environment(self):
+        from unittest import mock
+        from tuxgear import i18n
+        self.addCleanup(i18n.set_language, None)
+        with mock.patch.dict("os.environ", {"LC_ALL": "", "LC_MESSAGES": "", "LANG": "de_DE.UTF-8"}):
+            i18n.set_language("en")
+            self.assertEqual(tr("Quit"), "Quit")
+            self.assertEqual(i18n.language(), "en")
+            i18n.set_language(None)
+            self.assertEqual(tr("Quit"), "Beenden")
+
+    def test_system_language_reads_environment(self):
+        from unittest import mock
+        from tuxgear import i18n
+        with mock.patch.dict("os.environ", {"LC_ALL": "", "LC_MESSAGES": "", "LANG": "en_US.UTF-8"}):
+            self.assertEqual(i18n.system_language(), "en")

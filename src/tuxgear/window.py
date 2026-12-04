@@ -201,7 +201,7 @@ class MainWindow(QMainWindow):
 
         self.page_title = QLabel(tr("Settings"))
         self.page_title.setObjectName("pageTitle")
-        self.page_line = wrapping_label(tr("What TuxGear may change, and when your profile loads."))
+        self.page_line = wrapping_label(tr("What TuxGear may change, when your profile loads, and the language."))
         self.page_line.setObjectName("pageLine")
         self._page_header = QWidget()  # Settings only: a device page starts with its device's own header
         head = QVBoxLayout(self._page_header)

@@ -173,7 +173,7 @@ class WindowTest(unittest.TestCase):
         self.assertEqual((w.nav.currentRow(), w.nav.selectedItems()), (-1, []))  # one entry is marked
         self.assertTrue(w.page_title.isVisible())
         self.assertEqual((w.page_title.text(), w.page_line.text()),
-                         ("Settings", "What TuxGear may change, and when your profile loads."))
+                         ("Settings", "What TuxGear may change, when your profile loads, and the language."))
         self.assertEqual(w.settings_button.font().weight(), QFont.Weight.DemiBold)
         self.assertEqual({self.entry(w, i).name.font().weight() for i in range(2)}, {QFont.Weight.Normal})
         self.assertIs(self.select(w, 0), w.device_pages()[0])  # a device entry takes the mark back
@@ -196,7 +196,7 @@ class WindowTest(unittest.TestCase):
         self.assertEqual((w.settings_button.text(), w.search_button.text()), ("Einstellungen", "Neu suchen"))
         w.settings_button.click()
         self.assertEqual((w.page_title.text(), w.page_line.text()),
-                         ("Einstellungen", "Was TuxGear ändern darf und wann dein Profil geladen wird."))
+                         ("Einstellungen", "Was TuxGear ändern darf, wann dein Profil geladen wird und welche Sprache gilt."))
 
     def test_settings_is_not_a_toggle(self):
         w, _ = self.mouse_window()

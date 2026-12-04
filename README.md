@@ -43,6 +43,10 @@ At the bottom of each device page, "Technical details" is closed at first. Open 
 
 `--experimental` (and the matching tray option, and "Allow changes on untested devices" on the Settings page) allows changing settings on devices that were not tested yet. This version ships no experimental battery drivers. Set `TUXGEAR_DEBUG=1` to print a debug log, for example when a device shows "no response".
 
+## Language
+
+TuxGear follows the system language: German when it is German, English otherwise. "Language" on the Settings page chooses Deutsch or English instead; "Restart TuxGear" there applies it. The terminal commands (`tuxgear`, `tuxgear probe`) are always English.
+
 ## Mouse settings and profiles
 
 The page of a mouse with adjustable settings has a profile row and two sections:

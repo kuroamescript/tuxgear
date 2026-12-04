@@ -149,12 +149,14 @@ class ProfileStore:
         self.path = path if path is not None else default_path()
         self.broken = False
         self.auto_apply = True
+        self.language: str | None = None  # "de", "en" or None for the system language
         self._devices: dict[str, dict] = {}
         self._headsets: dict[str, dict[str, int]] = {}  # device key -> setting -> last value set
         self._sound: SoundSettings | None = None
 
     def load(self) -> None:
         self._devices, self._headsets, self._sound, self.auto_apply, self.broken = {}, {}, None, True, False
+        self.language = None
         try:
             raw = self.path.read_bytes()
         except FileNotFoundError:
@@ -186,9 +188,12 @@ class ProfileStore:
             headsets = {key: {n: _headset_value(n, v) for n, v in values.items()}
                         for key, values in data.get("headsets", {}).items()}
             sound = None if data.get("sound") is None else _parse_sound(data["sound"])
+            language = data.get("language")
+            language = language if language in ("de", "en") else None  # an unknown value is no reason to refuse
         except (ValueError, TypeError, KeyError, AttributeError, RecursionError) as e:
             self._fail(e)
         self._devices, self._headsets, self._sound, self.auto_apply = devices, headsets, sound, auto
+        self.language = language
 
     def _fail(self, cause: Exception):
         self.broken = True
@@ -200,7 +205,7 @@ class ProfileStore:
     def _save(self) -> None:
         if self.broken:
             raise ProfileStoreError(f"{self.path}: file is unreadable, refusing to overwrite it")
-        data = {"version": VERSION, "auto_apply": self.auto_apply, "devices": {
+        data = {"version": VERSION, "auto_apply": self.auto_apply, "language": self.language, "devices": {
             uid: {"active": d["active"],
                   "snapshot": None if d["snapshot"] is None
                   else [[a.actuation, a.rapid_trigger, a.haptics] for a in d["snapshot"]],
@@ -305,6 +310,14 @@ class ProfileStore:
             self._mutate(lambda: setattr(self, "auto_apply", value))
         except BaseException:
             self.auto_apply = before  # _mutate only rolls back the devices, headsets and sound
+            raise
+
+    def set_language(self, value: str | None) -> None:
+        before = self.language
+        try:
+            self._mutate(lambda: setattr(self, "language", value))
+        except BaseException:
+            self.language = before
             raise
 
     def snapshot(self, unit_id: str) -> tuple[Analog, ...] | None:

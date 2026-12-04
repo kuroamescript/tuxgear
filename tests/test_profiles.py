@@ -190,6 +190,29 @@ class ProfileStoreTest(unittest.TestCase):
             s.set_auto_apply(True)
         self.assertFalse(s.auto_apply)
 
+    def test_language_round_trip(self):
+        s = self.store()
+        self.assertIsNone(s.language)
+        s.set_language("en")
+        self.assertEqual(self.store().language, "en")
+        s.set_language(None)
+        self.assertIsNone(self.store().language)
+
+    def test_language_missing_or_unknown_is_system(self):
+        self.path.parent.mkdir(parents=True)
+        for text in ('{"version": 1}', '{"version": 1, "language": "fr"}', '{"version": 1, "language": 5}'):
+            self.path.write_text(text)
+            s = self.store()
+            self.assertIsNone(s.language)
+            self.assertFalse(s.broken)
+
+    def test_set_language_rolled_back_when_saving_fails(self):
+        s = self.store()
+        s.set_language("de")
+        with mock.patch("os.replace", side_effect=OSError("disk full")), self.assertRaises(ProfileStoreError):
+            s.set_language("en")
+        self.assertEqual(s.language, "de")
+
     # --- headset values ----------------------------------------------------------------------
 
     def test_headset_names_unchanged(self):
