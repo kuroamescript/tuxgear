@@ -19,6 +19,7 @@ try:
 except ImportError:
     device_page = None
 
+from tuxgear.controls.astro_a50x import HeadsetRef
 from tuxgear.model import Battery, Reading, Tier
 from tests.test_headset_service import REF as BASE, FakeBase
 from tests.test_hidpp_mouse import REF, profile
@@ -303,6 +304,15 @@ class DevicePageTest(unittest.TestCase):
         self.assertGreater(page.settings.y(), page.header.y())
         self.assertGreater(page.details_button.y(), page.settings.y())
         self.assertEqual(page.header.status.text(), "Connected")
+
+    def test_headsetcontrol_reading_is_headset_kind_and_untested(self):
+        r = reading("G535", 80, pid=0x0A66, source="headsetcontrol")
+        ref = HeadsetRef("G535", "headsetcontrol:046d:0a66", "046d:0a66", ("brightness",), (0, 100), "headsetcontrol")
+        self.assertEqual(device_page.device_kind(r, None, HeadsetState(ref, None, None)), "headset")
+        self.assertEqual(device_page.device_kind(r, None), "")
+        self.assertFalse(device_page.untested(r, None, HeadsetState(ref, None, None)))
+        self.assertTrue(device_page.untested(r, None, HeadsetState(ref, None, None, writable=False)))
+        self.assertIn(("Source", "HeadsetControl"), device_page.detail_rows(r))
 
     def test_mouse_without_state_header_only(self):
         page = self.page(mouse_reading())

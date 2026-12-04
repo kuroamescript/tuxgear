@@ -15,6 +15,8 @@ from PyQt6.QtCore import QObject, pyqtSignal
 
 from tuxgear.controls.astro_a50x import (CommandRefused, HeadsetLink, HeadsetRef, NoAck, find_headsets,
                                          set_brightness, set_noise_gate, set_sidetone)
+from tuxgear import headsetcontrol
+from tuxgear.headsetcontrol import CAP_LIGHTS, CAP_SIDETONE, NotConfirmed, HcHeadset
 from tuxgear.hidraw import transact
 from tuxgear.i18n import tr
 from tuxgear.mouse_service import Serial
@@ -22,9 +24,9 @@ from tuxgear.profiles import ProfileStore, ProfileStoreError, store_problem
 
 log = logging.getLogger(__name__)
 
-# shortcut: one base per user, so all bases share these values; key by serial once the base reports one.
+# shortcut: one base per user, so all A50 X bases share these values; key by serial once the base reports one.
 HEADSET_KEY = "046d:0b0b"
-DEVICE_ERRORS = (NoAck, OSError, CommandRefused)
+DEVICE_ERRORS = (NoAck, OSError, CommandRefused, NotConfirmed)
 
 
 @dataclass(frozen=True)
@@ -33,10 +35,24 @@ class HeadsetState:
     sidetone: int | None  # None: unknown, TuxGear has not set it yet
     brightness: int | None
     noise_gate: int | None = None
+    writable: bool = True
+
+
+def headsetcontrol_refs(heads: list[HcHeadset]) -> list[HeadsetRef]:
+    """A ref per headset HeadsetControl reports with a setting we offer; the others get no page settings."""
+    refs = []
+    for h in heads:
+        settings = tuple(s for cap, s in ((CAP_SIDETONE, "sidetone"), (CAP_LIGHTS, "brightness")) if cap in h.caps)
+        if settings:
+            key = f"{h.vid:04x}:{h.pid:04x}"
+            refs.append(HeadsetRef(h.name, f"headsetcontrol:{key}", key, settings, (0, 100), "headsetcontrol"))
+    return refs
 
 
 def explain(e: Exception) -> str:
     """One translated line for a failed write."""
+    if isinstance(e, NotConfirmed):
+        return tr("The headset did not confirm the change.")
     if isinstance(e, NoAck):
         return tr("The base station did not confirm the change.")
     if isinstance(e, PermissionError):
@@ -52,12 +68,14 @@ class HeadsetService(QObject):
     problem = pyqtSignal(str, str)  # node, translated message
     _gui = pyqtSignal(object)  # a closure to run on the GUI thread
 
-    def __init__(self, store: ProfileStore, find=find_headsets, transport=transact):
+    def __init__(self, store: ProfileStore, find=find_headsets, transport=transact, experimental=lambda: False,
+                 hc_write=headsetcontrol.write):
         super().__init__()
         self.store, self._find, self._transport = store, find, transport
+        self._experimental, self._hc_write = experimental, hc_write
         self._states: dict[str, HeadsetState] = {}  # node -> confirmed values, every base seen this session
         self._wanted: dict[str, dict[str, int]] = {}  # node -> setting -> value clicked, not confirmed yet
-        self._confirmed: dict[str, int] = {}  # setting -> value the base acknowledged this session, saved or not
+        self._confirmed: dict[str, dict[str, int]] = {}  # key -> setting -> value acknowledged this session
         self._workers: dict[str | None, Serial] = {}  # None = discovery
         # shortcut: one worker per node seen this session; prune when bases come and go often.
         self._stopped = False
@@ -94,9 +112,11 @@ class HeadsetService(QObject):
     def _found(self, refs: list[HeadsetRef]) -> None:
         if self._stopped:
             return
-        values = {**self.store.headset(HEADSET_KEY), **self._confirmed}
-        found = [HeadsetState(r, values.get("sidetone"), values.get("brightness"), values.get("noise_gate"))
-                 for r in refs]
+        found = []
+        for r in refs:
+            values = {**self.store.headset(r.key), **self._confirmed.get(r.key, {})}
+            found.append(HeadsetState(r, values.get("sidetone"), values.get("brightness"), values.get("noise_gate"),
+                                      r.via == "hidraw" or bool(self._experimental())))
         self._states.update((s.ref.node, s) for s in found)
         self.headsets.emit(found)
 
@@ -118,15 +138,26 @@ class HeadsetService(QObject):
         state = self.requested(node)
         if state is None or getattr(state, name) == value:
             return  # never found, or nothing to change: nothing is sent
+        if not state.writable:
+            self.problem.emit(node, tr('Changing settings on this headset needs "Allow changes on untested devices".'))
+            return
         self._wanted.setdefault(node, {})[name] = value
-        link = HeadsetLink(state.ref, self._transport)
+        ref = state.ref
+        link = HeadsetLink(ref, self._transport)
 
         def work():
             try:
-                # a hidraw number freed by an unplugged base can belong to another device by now
-                if node not in {r.node for r in self._find()}:
-                    raise OSError(errno.ENODEV, os.strerror(errno.ENODEV))
-                write(link, value)
+                if ref.via == "headsetcontrol":
+                    vid, pid = (int(x, 16) for x in ref.key.split(":"))
+                    if name == "sidetone":
+                        self._hc_write(vid, pid, "-s", round(value * 128 / 6))
+                    else:
+                        self._hc_write(vid, pid, "-l", 1 if value else 0)
+                else:
+                    # a hidraw number freed by an unplugged base can belong to another device by now
+                    if node not in {r.node for r in self._find()}:
+                        raise OSError(errno.ENODEV, os.strerror(errno.ENODEV))
+                    write(link, value)
                 error = None
             except DEVICE_ERRORS as e:
                 error = explain(e)
@@ -142,9 +173,10 @@ class HeadsetService(QObject):
         if error is not None:
             self.problem.emit(node, error)
             return
-        self._confirmed[name] = value
+        key = self._states[node].ref.key
+        self._confirmed.setdefault(key, {})[name] = value
         try:
-            self.store.set_headset_value(HEADSET_KEY, name, value)
+            self.store.set_headset_value(key, name, value)
             line = None
         except ProfileStoreError as e:
             line = store_problem(str(e), unreadable=self.store.broken)

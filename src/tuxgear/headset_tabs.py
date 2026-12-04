@@ -6,7 +6,7 @@ setting).
 """
 from PyQt6.QtWidgets import QButtonGroup, QLabel, QVBoxLayout, QWidget
 
-from tuxgear.controls.astro_a50x import BRIGHTNESS_LEVELS, NOISE_GATE_LEVELS, SIDETONE_LEVELS
+from tuxgear.controls.astro_a50x import NOISE_GATE_LEVELS, SIDETONE_LEVELS
 from tuxgear.i18n import tr
 from tuxgear.sound_tab import build_sound_tab
 from tuxgear.theme import GAP, SECTION_GAP
@@ -36,18 +36,30 @@ class HeadsetSettings(QWidget):
             box.addWidget(section_label(tr("Sound")))
             box.addWidget(self.sound_tab)
         if state is not None:
+            settings = state.ref.settings
             off = tr("Off")
             gates = list(zip(NOISE_GATE_LEVELS, (off, tr("Night"), tr("Home"), tr("Tournament"))))
             own = tr("Hear your own voice")
+            mic = [row for row in (("sidetone", own, own, [(v, str(v) if v else off) for v in SIDETONE_LEVELS]),
+                                   ("noise_gate", tr("Noise filter"), tr("Noise filter"), gates))
+                   if row[0] in settings]
             if self.sound_tab is not None:
                 box.addSpacing(SECTION_GAP)  # sections read as groups
-            box.addWidget(section_label(tr("Microphone")))
-            self._rows(box, ("sidetone", own, own, [(v, str(v) if v else off) for v in SIDETONE_LEVELS]),
-                       ("noise_gate", tr("Noise filter"), tr("Noise filter"), gates))
-            box.addSpacing(SECTION_GAP)
-            box.addWidget(section_label(tr("Lighting")))
-            self._rows(box, ("brightness", tr("Base station brightness"), tr("Brightness"),
-                             [(v, f"{v} %" if v else off) for v in BRIGHTNESS_LEVELS]))
+            if mic:
+                box.addWidget(section_label(tr("Microphone")))
+                self._rows(box, *mic)
+            if "brightness" in settings:
+                if mic:
+                    box.addSpacing(SECTION_GAP)
+                box.addWidget(section_label(tr("Lighting")))
+                if state.ref.brightness_levels == (0, 100):  # on or off
+                    self._rows(box, ("brightness", tr("Light"), tr("Light"), [(0, off), (100, tr("On"))]))
+                else:
+                    self._rows(box, ("brightness", tr("Base station brightness"), tr("Brightness"),
+                                     [(v, f"{v} %" if v else off) for v in state.ref.brightness_levels]))
+            for group in self.groups.values():
+                for b in group.buttons():
+                    b.setEnabled(state.writable)
             self._refresh()
         box.addStretch()
         service.changed.connect(self.show_state)
@@ -97,7 +109,9 @@ class HeadsetSettings(QWidget):
                 b.setChecked(group.id(b) == value)
             group.setExclusive(True)
             if getattr(self.state, key) is not None:
-                line = tr("The base station does not report this value. Shown is the value last set in TuxGear.")
+                line = (tr("The headset does not report this value. Shown is the value last set in TuxGear.")
+                        if self.state.ref.via == "headsetcontrol" else
+                        tr("The base station does not report this value. Shown is the value last set in TuxGear."))
             else:  # empty only while a first value is on its way
                 line = "" if value is not None else tr("unknown")
             self.values[key].setText(line)

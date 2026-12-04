@@ -23,7 +23,7 @@ except ImportError:
     window = None
 
 from tuxgear.profiles import ProfileStoreError
-from tests.test_headset_service import REF as BASE, FakeBase
+from tests.test_headset_service import HC_REF, REF as BASE, FakeBase
 from tests.test_device_page import reading
 from tests.test_hidpp_mouse import REF, profile
 from tests.test_sound_config import wav
@@ -1159,6 +1159,37 @@ class WindowTest(unittest.TestCase):
         self.assertIsNone(w.device_pages()[0].settings)
         self.discover_bases([BASE])
         self.assertIsInstance(w.device_pages()[0].settings, headset_tabs.HeadsetSettings)
+
+    def hc_window(self, source="headsetcontrol", pid=0x0A66):
+        """One HeadsetControl headset (lights only) that is not allowed to change yet."""
+        self.allowed = False
+        w = self.make()
+        self.headsets._experimental = lambda: self.allowed
+        self.shown(w, [reading("G535", 80, pid=pid, source=source)])
+        self.discover_bases(HC_REF)
+        return w
+
+    def test_headset_page_enables_when_changes_allowed(self):
+        w = self.hc_window()
+        before = self.select(w, 0)
+        self.assertIsNotNone(before.allow_button)
+        buttons = [b for g in before.settings.groups.values() for b in g.buttons()]
+        self.assertTrue(buttons and not any(b.isEnabled() for b in buttons))
+        with mock.patch.object(w.service, "refresh"):
+            before.allow_button.click()
+        self.allowed = True  # the next scan finds the headset allowed
+        self.discover_bases(HC_REF)
+        page = w.current_page()
+        self.assertIsNot(page, before)
+        self.assertEqual((w.nav.currentRow(), len(w.device_pages())), (0, 1))
+        self.assertIsNone(page.allow_button)
+        self.assertTrue(all(b.isEnabled() for g in page.settings.groups.values() for b in g.buttons()))
+
+    def test_headset_state_attached_by_usb_id(self):
+        w = self.hc_window(source="kernel", pid=0x0A66)
+        (page,) = w.device_pages()
+        self.assertIsInstance(page.settings, headset_tabs.HeadsetSettings)
+        self.assertEqual(page.kind, "headset")
 
     def test_headset_sections_show_the_stored_value(self):
         w = self.make()

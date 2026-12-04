@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tuxgear.profiles import Analog, Profile, ProfileStore, ProfileStoreError
+from tuxgear.profiles import HEADSET_VALUES, Analog, Profile, ProfileStore, ProfileStoreError
 from tuxgear.sound_config import DEFAULT_EXCEPTIONS, PRESETS, SoundSettings, SurroundProfile
 
 U = "unit1"
@@ -191,6 +191,15 @@ class ProfileStoreTest(unittest.TestCase):
         self.assertFalse(s.auto_apply)
 
     # --- headset values ----------------------------------------------------------------------
+
+    def test_headset_names_unchanged(self):
+        self.assertEqual(set(HEADSET_VALUES), {"sidetone", "brightness", "noise_gate"})
+
+    def test_headsetcontrol_values_round_trip(self):
+        s = self.store()
+        s.set_headset_value("046d:0a66", "sidetone", 3)
+        s.set_headset_value("046d:0a66", "brightness", 100)
+        self.assertEqual(self.store().headset("046d:0a66"), {"sidetone": 3, "brightness": 100})
 
     def test_headset_values_roundtrip_and_are_returned_as_a_copy(self):
         s = self.store()

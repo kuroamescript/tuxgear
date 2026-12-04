@@ -273,7 +273,8 @@ class AppTest(unittest.TestCase):
                 self.assertEqual(mw.return_value.show.called, show_window)
                 store.return_value.load.assert_called_once_with()
                 self.assertIs(mice.call_args.args[0], store.return_value)
-                headsets.assert_called_once_with(store.return_value)
+                headsets.assert_called_once()
+                self.assertIs(headsets.call_args.args[0], store.return_value)
                 sound.assert_called_once_with(store.return_value)
                 mw.assert_called_once_with(svc.return_value, mice.return_value, headsets.return_value,
                                            sound.return_value)
@@ -369,7 +370,7 @@ class AppTest(unittest.TestCase):
             "real_mice = app.MouseService\n"  # never looks for real mice
             "app.MouseService = lambda store, experimental, find: real_mice(store, experimental, find=lambda transport: [])\n"
             "real_headsets = app.HeadsetService\n"  # never looks for a real base
-            "app.HeadsetService = lambda store: real_headsets(store, find=lambda: [])\n"
+            "app.HeadsetService = lambda store, **kw: real_headsets(store, find=lambda: [])\n"
             "real_sound = app.SoundService\n"  # never runs an audio tool
             "app.SoundService = lambda store: real_sound(store, which=lambda tool: None)\n"
             "sys.exit(app.run_app(show_window=False))\n")

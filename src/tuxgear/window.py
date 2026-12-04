@@ -317,9 +317,10 @@ class MainWindow(QMainWindow):
         self.mouse_error.setVisible(bool(lines))
 
     def _headset_for(self, reading: Reading) -> HeadsetState | None:
+        key = f"{reading.vid:04x}:{reading.pid:04x}"
         # shortcut: one base per user, so the A50 X reading gets the first base found; upgrade when a Reading
         # carries its hidraw node.
-        return self._headset_states[0] if reading.source in HEADSET_SOURCES and self._headset_states else None
+        return next((h for h in self._headset_states if h.ref.key == key), None)
 
     _rebuild_waits = False
 
@@ -338,8 +339,8 @@ class MainWindow(QMainWindow):
             a = audio if r.source in HEADSET_SOURCES else None
             area = self._take(left, device_key(r, m), r.name)
             p = area.widget() if area is not None else None
-            same = p is not None and (p.unit_id, p.controls, p.node, p.audio) == (
-                m and m.ref.unit_id, m and mouse_controls(m), h and h.ref.node, a)
+            same = p is not None and (p.unit_id, p.controls, p.node, p.writable, p.audio) == (
+                m and m.ref.unit_id, m and mouse_controls(m), h and h.ref.node, h and h.writable, a)
             plan.append((area, same, r, m, h, a))
         if (left or not all(step[1] for step in plan)) and QApplication.activeModalWidget() is not None:
             # A profile dialog is open and its row lives in a page: rebuild after it closes, or what the user typed

@@ -68,6 +68,8 @@ The A50 X page has these sections for the base station (the sound section is des
 
 TuxGear sends a value only when you click an option. It never sends a setting in the background or at start. The base station keeps the sidetone and the brightness itself, also after you switch the headset off and after you unplug the base.
 
+A headset that HeadsetControl supports gets "Hear your own voice" (Off or 1 to 6) and "Light" (Off or On), each only when HeadsetControl says the headset has it. These headsets count as untested: the options stay off until you turn on "Allow changes on untested devices" (or click "Allow changes" on the page). TuxGear then runs `headsetcontrol` with `-s` or `-l` once per click, and shows the change only when HeadsetControl reports success.
+
 The base cannot tell TuxGear its current values. The window shows the value you last set in TuxGear and "unknown" until you set one. These values are stored in `~/.config/tuxgear/profiles.json`. If you change a setting somewhere else, the window does not notice. If the base does not confirm a change, the window says so and nothing is saved. Reading the battery works as before.
 
 The noise filter levels come from the A50 Gen 5, which uses the same commands. The A50 X base confirms each level, but the effect has not been checked by ear yet.

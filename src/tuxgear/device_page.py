@@ -42,7 +42,8 @@ def status_hint(r: Reading) -> str:
 
 def detail_rows(r: Reading, mouse: MouseState | None = None) -> list[tuple[str, str]]:
     """The Technical details: what a bug report needs, not what a user needs every day."""
-    rows = [(tr("Verification"), tier_label(r.tier)), (tr("Source"), r.source),
+    source = "HeadsetControl" if r.source == "headsetcontrol" else r.source
+    rows = [(tr("Verification"), tier_label(r.tier)), (tr("Source"), source),
             (tr("USB ID"), f"{r.vid:04x}:{r.pid:04x}")]
     if mouse is not None:
         rows.append((tr("Settings verification"), tr("verified") if mouse.ref.model in VERIFIED_MICE
@@ -61,8 +62,9 @@ def mouse_controls(mouse: MouseState) -> tuple[bool, bool, bool]:
     return mouse.writable, mouse.answering, mouse.lod in LOD_CHOICES  # a level not offered has no lift-off row
 
 
-def device_kind(reading: Reading, mouse: MouseState | None) -> str:
-    return "mouse" if mouse is not None else "headset" if reading.source in HEADSET_SOURCES else ""
+def device_kind(reading: Reading, mouse: MouseState | None, headset: HeadsetState | None = None) -> str:
+    return ("mouse" if mouse is not None
+            else "headset" if headset is not None or reading.source in HEADSET_SOURCES else "")
 
 
 def device_key(reading: Reading, mouse: MouseState | None) -> str:
@@ -107,14 +109,15 @@ def display_names(names: list[str]) -> list[str]:
     return out
 
 
-def untested(reading: Reading, mouse: MouseState | None) -> bool:
-    return reading.status == "disabled" or (mouse is not None and not mouse.writable)
+def untested(reading: Reading, mouse: MouseState | None, headset: HeadsetState | None = None) -> bool:
+    return (reading.status == "disabled" or (mouse is not None and not mouse.writable)
+            or (headset is not None and not headset.writable))
 
 
 class DeviceHeader(QFrame):
     """Drawing of the device kind, name, status and battery glyph."""
 
-    def __init__(self, reading: Reading, mouse: MouseState | None = None) -> None:
+    def __init__(self, reading: Reading, mouse: MouseState | None = None, headset: HeadsetState | None = None) -> None:
         super().__init__()
         self.setObjectName("card")
         self.reading = reading
@@ -123,7 +126,8 @@ class DeviceHeader(QFrame):
         top = QHBoxLayout(self)
         top.setContentsMargins(20, 20, 20, 20)
         top.setSpacing(20)
-        self.icon = theme.illustration(device_kind(reading, mouse))  # unknown kind: no picture rather than a wrong one
+        # unknown kind: no picture rather than a wrong one
+        self.icon = theme.illustration(device_kind(reading, mouse, headset))
         if self.icon is not None:
             top.addWidget(self.icon, 0, Qt.AlignmentFlag.AlignTop)
         info = QVBoxLayout()
@@ -172,7 +176,7 @@ class DevicePage(QWidget):
     then the Technical details.
 
     audio: the surround outputs of the Sound section (A50 X with sound available), else None; a change rebuilds the
-    page, as a change of `controls` (mouse) or `node` (headset) does.
+    page, as a change of `controls` (mouse) or `node` and `writable` (headset) does.
     """
 
     def __init__(self, reading: Reading, mouse: MouseState | None = None, mice=None,
@@ -180,15 +184,16 @@ class DevicePage(QWidget):
                  on_setup_surround=None, details_open: bool = False) -> None:
         super().__init__()
         self.reading, self.scan = reading, scan
-        self.key, self.kind = device_key(reading, mouse), device_kind(reading, mouse)
+        self.key, self.kind = device_key(reading, mouse), device_kind(reading, mouse, headset)
         self.unit_id = mouse.ref.unit_id if mouse is not None else None
         self.node = headset.ref.node if headset is not None else None
+        self.writable = headset.writable if headset is not None else None
         self.audio = outputs(sound_state) if sound_state is not None else None
         self.controls = mouse_controls(mouse) if mouse is not None else None
         self._box = QVBoxLayout(self)
         self._box.setContentsMargins(0, 0, 0, 0)
         self._box.setSpacing(theme.GAP)
-        self.header = DeviceHeader(reading, mouse)
+        self.header = DeviceHeader(reading, mouse, headset)
         self._box.addWidget(self.header)
         if mouse is not None and not mouse.answering:
             self._box.addWidget(tone(wrapping_label(tr("The mouse does not answer. Switch it on or move it.")),
@@ -197,7 +202,7 @@ class DevicePage(QWidget):
         self._notes.setSpacing(8)
         self._box.addLayout(self._notes)
         self.untested_note = self.allow_button = None
-        self._show_untested(untested(reading, mouse))
+        self._show_untested(untested(reading, mouse, headset))
         # Outside the header, which a rescan swaps: the row may have a dialog open.
         self.profile_row = ProfileRow(mouse, mice) if mouse is not None else None
         if self.profile_row is not None:
@@ -254,12 +259,12 @@ class DevicePage(QWidget):
         self._fill_details(detail_rows(reading, mouse))
         if reading == self.reading:
             return
-        header = DeviceHeader(reading, mouse)
+        header = DeviceHeader(reading, mouse, headset)
         self._box.replaceWidget(self.header, header)
         self.header.setParent(None)  # out of the tree now, so lookups and the focus chain never see it
         self.header.deleteLater()
         self.header, self.reading = header, reading
-        self._show_untested(untested(reading, mouse))
+        self._show_untested(untested(reading, mouse, headset))
 
     def _show_untested(self, on: bool) -> None:
         """The note and "Allow changes" come and go with the device's state; kept in between, so a focused button

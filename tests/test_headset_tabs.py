@@ -315,3 +315,47 @@ class HeadsetSettingsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipIf(headset_tabs is None, "PyQt6 not installed")
+class HeadsetControlTabsTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        env = mock.patch.dict(os.environ, ENGLISH)
+        env.start()
+        self.addCleanup(env.stop)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.store = ProfileStore(Path(tmp.name) / "profiles.json")
+        self.store.load()
+
+    def tabs(self, *, settings=("brightness",), writable=True, **values):
+        ref = HeadsetRef("G535", "headsetcontrol:046d:0a66", "046d:0a66", settings, (0, 100), "headsetcontrol")
+        state = hs.HeadsetState(ref, values.get("sidetone"), values.get("brightness"), None, writable)
+        svc = hs.HeadsetService(self.store, find=lambda: [ref], experimental=lambda: writable)
+        self.addCleanup(svc.stop)
+        svc.discover()
+        self.assertTrue(wait_for(self.app, lambda: svc.requested(ref.node) is not None))
+        tabs = headset_tabs.build_headset_settings(state, svc)
+        self.addCleanup(tabs.deleteLater)
+        return tabs
+
+    def test_headsetcontrol_headset_shows_only_its_settings(self):
+        tabs = self.tabs()
+        headings = [l.text() for l in tabs.findChildren(QLabel) if l.property("role") == "section"]
+        self.assertEqual(headings, ["Lighting"])  # no "Microphone" without sidetone
+        self.assertEqual(set(tabs.groups), {"brightness"})
+        self.assertEqual([b.text() for b in tabs.groups["brightness"].buttons()], ["Off", "On"])
+
+    def test_headsetcontrol_value_line_names_the_headset(self):
+        tabs = self.tabs(brightness=100)
+        self.assertEqual(tabs.values["brightness"].text(),
+                         "The headset does not report this value. Shown is the value last set in TuxGear.")
+
+    def test_untested_headset_options_disabled(self):
+        for writable in (False, True):
+            tabs = self.tabs(settings=("sidetone", "brightness"), writable=writable)
+            self.assertEqual({b.isEnabled() for g in tabs.groups.values() for b in g.buttons()}, {writable})

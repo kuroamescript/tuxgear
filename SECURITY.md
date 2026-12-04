@@ -52,6 +52,8 @@ TuxGear writes to the A50 X base station only when you click a sidetone, noise f
 
 The base keeps the sidetone and the brightness itself, also after you switch the headset off and after you unplug the base. TuxGear does not need to send them again.
 
+A headset that HeadsetControl supports is written only when you click "Hear your own voice" or "Light" and only after you turn on "Allow changes on untested devices". TuxGear then runs `headsetcontrol -d 046d:PPPP -s LEVEL` (LEVEL 0 to 128) or `headsetcontrol -d 046d:PPPP -l 0` or `-l 1`, once per click, never in the background. A write that HeadsetControl does not report as successful is shown as not confirmed and is not saved.
+
 The commands are vendor HID reports (report 0x02) to the base. They are a fixed list in the code. Any other command or value is refused before it is sent:
 
 | Command | What it writes | Values |

@@ -10,9 +10,10 @@ from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtWidgets import QApplication, QSystemTrayIcon
 
 from tuxgear import core, theme
+from tuxgear.controls.astro_a50x import find_headsets
 from tuxgear.controls.hidpp_mouse import find_mice
 from tuxgear.headsetcontrol import HC
-from tuxgear.headset_service import HeadsetService
+from tuxgear.headset_service import HeadsetService, headsetcontrol_refs
 from tuxgear.i18n import language
 from tuxgear.mouse_service import MouseService
 from tuxgear.profiles import ProfileStore, ProfileStoreError
@@ -143,7 +144,8 @@ def run_app(experimental: bool = False, show_window: bool = True) -> int:
         store_error = str(e)
     mice = MouseService(store, experimental=lambda: service.experimental,
                         find=functools.partial(find_mice, skip=HC.owns))
-    headsets = HeadsetService(store)
+    headsets = HeadsetService(store, find=lambda: find_headsets() + headsetcontrol_refs(HC.known()),
+                              experimental=lambda: service.experimental)
     sound = SoundService(store)
     window = MainWindow(service, mice, headsets, sound)
     if store_error:

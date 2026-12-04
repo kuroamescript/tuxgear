@@ -14,6 +14,7 @@ except ImportError:
     QApplication = hs = None
 else:
     from tuxgear import headset_service as hs
+    from tuxgear.headsetcontrol import CAP_LIGHTS, CAP_SIDETONE, HcHeadset, NotConfirmed
 
 from tuxgear.controls.astro_a50x import CommandRefused, HeadsetRef, NoAck
 from tuxgear.profiles import ProfileStore, ProfileStoreError
@@ -64,6 +65,10 @@ class ExplainTest(unittest.TestCase):
             self.assertIn("does not send", hs.explain(CommandRefused("x")))
         with mock.patch.dict(os.environ, {"LC_ALL": "de_DE.UTF-8"}):
             self.assertEqual(hs.explain(NoAck()), "Die Basisstation hat die Änderung nicht bestätigt.")
+
+
+HC_REF = hs.headsetcontrol_refs([HcHeadset("G535", 0x046D, 0x0A66, frozenset({CAP_SIDETONE, CAP_LIGHTS}), "ok", None)]) \
+    if hs else []
 
 
 @unittest.skipIf(hs is None, "PyQt6 not installed")
@@ -359,3 +364,76 @@ class HeadsetServiceTest(unittest.TestCase):
         svc.discover()  # ignored after stop: no new threads
         svc.set_brightness(NODE, 50)
         self.assertEqual(own_threads(), [])
+
+    allowed = True
+
+    def hc_service(self):
+        self.hc = mock.Mock()
+        self.refs = list(HC_REF)
+        svc = hs.HeadsetService(self.store, find=lambda: list(self.refs), transport=self.base,
+                                experimental=lambda: self.allowed, hc_write=self.hc)
+        self.got = {"headsets": [], "changed": [], "problem": []}
+        for name, items in self.got.items():
+            getattr(svc, name).connect(lambda *a, items=items: items.append(a[0] if len(a) == 1 else a))
+        self.addCleanup(svc.stop)
+        return svc
+
+    def node(self):
+        return HC_REF[0].node
+
+    def test_headsetcontrol_refs_keep_only_reported_settings(self):
+        def refs(*caps):
+            return hs.headsetcontrol_refs([HcHeadset("G535", 0x046D, 0x0A66, frozenset(caps), "ok", None)])
+        (ref,) = refs(CAP_LIGHTS)
+        self.assertEqual((ref.settings, ref.brightness_levels, ref.via), (("brightness",), (0, 100), "headsetcontrol"))
+        self.assertEqual((ref.node, ref.key), ("headsetcontrol:046d:0a66", "046d:0a66"))
+        self.assertEqual(refs(CAP_SIDETONE)[0].settings, ("sidetone",))
+        self.assertEqual(refs(), [])
+
+    def test_untested_headset_not_writable_and_write_refused(self):
+        self.allowed = False
+        svc = self.hc_service()
+        (state,) = self.discovered(svc)
+        self.assertFalse(state.writable)
+        svc.set_brightness(self.node(), 100)
+        self.settle()
+        self.hc.assert_not_called()
+        self.assertEqual(self.got["problem"], [(self.node(),
+                         'Changing settings on this headset needs "Allow changes on untested devices".')])
+
+    def test_sidetone_step_sent_as_headsetcontrol_level(self):
+        svc = self.hc_service()
+        self.discovered(svc)
+        svc.set_sidetone(self.node(), 3)
+        self.wait_for(lambda: self.got["changed"])
+        self.hc.assert_called_once_with(0x046D, 0x0A66, "-s", 64)
+        self.assertEqual(self.base.sent, [])  # never the hidraw path
+
+    def test_lights_on_and_off(self):
+        svc = self.hc_service()
+        self.discovered(svc)
+        for value, flag in ((100, 1), (0, 0)):
+            svc.set_brightness(self.node(), value)
+            self.wait_for(lambda: self.hc.call_args == mock.call(0x046D, 0x0A66, "-l", flag))
+        self.wait_for(lambda: len(self.got["changed"]) == 2)
+
+    def test_unconfirmed_write_snaps_back(self):
+        svc = self.hc_service()
+        self.hc.side_effect = NotConfirmed("-l")
+        self.discovered(svc)
+        svc.set_brightness(self.node(), 100)
+        self.wait_for(lambda: self.got["problem"])
+        self.assertEqual(self.got["problem"][0][1], "The headset did not confirm the change.")
+        self.assertEqual(self.store.headset("046d:0a66"), {})
+        self.assertIsNone(svc.requested(self.node()).brightness)
+
+    def test_values_kept_per_headset_key(self):
+        svc = self.hc_service()
+        self.refs = [REF, *HC_REF]
+        self.discovered(svc)
+        svc.set_sidetone(self.node(), 3)
+        self.wait_for(lambda: self.got["changed"])
+        svc.set_sidetone(NODE, 5)
+        self.wait_for(lambda: len(self.got["changed"]) == 2)
+        self.assertEqual((self.store.headset("046d:0a66"), self.store.headset(KEY)),
+                         ({"sidetone": 3}, {"sidetone": 5}))

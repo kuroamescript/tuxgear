@@ -129,6 +129,13 @@ STRINGS: dict[str, str] = {
         "Keine Berechtigungsregel für Logitech-Empfänger installiert. install.sh ausführen, siehe README.",
     "The base station did not confirm the change.": "Die Basisstation hat die Änderung nicht bestätigt.",
     "The base station is not reachable ({error}).": "Die Basisstation ist nicht erreichbar ({error}).",
+    "The headset did not confirm the change.": "Das Headset hat die Änderung nicht bestätigt.",
+    "Changing settings on this headset needs \"Allow changes on untested devices\".":
+        "Zum Ändern der Einstellungen dieses Headsets „Ungetestete Geräte ändern erlauben“ einschalten.",
+    "The headset does not report this value. Shown is the value last set in TuxGear.":
+        "Das Headset meldet diesen Wert nicht. Angezeigt wird der zuletzt in TuxGear gesetzte Wert.",
+    "Light": "Licht",
+    "On": "An",
     "Microphone": "Mikrofon",
     "Hear your own voice": "Eigene Stimme im Kopfhörer hören",
     "Sound": "Klang",

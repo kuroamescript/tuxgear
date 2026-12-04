@@ -34,7 +34,11 @@ class CommandRefused(Exception):
 @dataclass(frozen=True)
 class HeadsetRef:
     name: str
-    node: str
+    node: str  # hidraw node; "headsetcontrol:046d:0a66" for a HeadsetControl headset
+    key: str = "046d:0b0b"  # profiles.json "headsets" key, "vid:pid"
+    settings: tuple[str, ...] = ("sidetone", "noise_gate", "brightness")
+    brightness_levels: tuple[int, ...] = BRIGHTNESS_LEVELS
+    via: str = "hidraw"  # or "headsetcontrol"
 
 
 def find_headsets(sysfs: Path = Path("/sys")) -> list[HeadsetRef]:
