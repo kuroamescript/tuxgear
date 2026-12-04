@@ -6,6 +6,9 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Added
+- DPI settings for older Logitech mice (HID++ 0x2201) and for mice without onboard profiles. Such a mouse gets its saved profile when TuxGear starts or finds it again, and "Mouse profile" sets its default DPI.
+
 ### Security
 - The udev rule now covers every Logitech USB and Bluetooth device, not only the listed receivers and headset, so any new Logitech device can be read and set up without changing the rule again. This includes the keyboard and mouse input of Logitech devices. After an update, install the rule again (see README, "udev rule").
 

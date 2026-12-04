@@ -53,7 +53,7 @@ The page of a mouse with adjustable settings has a profile row and two sections:
 
 On a mouse that was not tested, a note says so and changes are blocked until you press "Allow changes". That turns on "Allow changes on untested devices" from the Settings page. The [supported devices](#supported-devices) table lists the verified ones.
 
-Profiles are named sets of these settings, one list per mouse. "Mouse profile" is always the first entry. It means the mouse's own stored settings and is the way back: picking it, or deleting the active profile, returns the mouse to its own stored settings (onboard profile 1, with the analog button values it had when TuxGear first saw it). Profiles are stored in `~/.config/tuxgear/profiles.json`. A damaged file is never overwritten.
+Profiles are named sets of these settings, one list per mouse. "Mouse profile" is always the first entry. It means the mouse's own stored settings and is the way back: picking it, or deleting the active profile, returns the mouse to its own stored settings (onboard profile 1, with the analog button values it had when TuxGear first saw it). For a mouse without onboard memory it means the default DPI the mouse reports. Profiles are stored in `~/.config/tuxgear/profiles.json`. A damaged file is never overwritten.
 
 Settings you apply live in the mouse's working memory and are lost when the mouse is switched off. With "Load the saved profile when the mouse connects" turned on (Settings page), TuxGear applies the saved profile again each time the mouse connects. Without TuxGear the mouse uses its own stored profile.
 
@@ -109,6 +109,7 @@ After an update, install the rule again with the same commands: the rule now cov
 | Logitech A50 X (sidetone and brightness) | 046d:0b0b | astro_a50x | verified |
 | Logitech A50 X (microphone noise filter) | 046d:0b0b | astro_a50x | documented |
 | Logitech PRO X2 SUPERSTRIKE (mouse settings: DPI stages, lift-off, analog buttons) | 046d:40bd via receiver 046d:c54d | hidpp mouse settings | verified |
+| Logitech HID++ mice with adjustable DPI (0x2201): DPI stages, no lift-off | via receiver or cable | hidpp mouse settings | documented |
 | Logitech HID++ 2.0 mice/keyboards (via kernel `power_supply` or the `hidpp` fallback) | 046d:c52b, c548, c54d, c539, c53a (receivers) | hidpp | documented |
 
 Devices the kernel already reports are read through `power_supply`. The PRO X2 SUPERSTRIKE on a Lightspeed receiver was read this way on the author's machine.

@@ -114,6 +114,26 @@ class FakeMouse:
         return None
 
 
+class OldMouse(FakeMouse):
+    """A mouse with 0x2201 only: no 0x2202 and no onboard profiles."""
+    INDEX = {0x0000: 0, 0x0003: 2, 0x0005: 3, 0x2201: 9}
+
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.default = 1000
+
+    def handle(self, feature, fn, p):
+        match feature, fn:
+            case 0x2201, 1:
+                return bytes.fromhex("00 00C8 E032 0C80 0000")
+            case 0x2201, 2:
+                return b"\x00" + self.dpi[0].to_bytes(2, "big") + self.default.to_bytes(2, "big")
+            case 0x2201, 3:
+                self.dpi = (int.from_bytes(p[1:3], "big"),) * 2
+                return b""
+        return super().handle(feature, fn, p)
+
+
 def profile(**kw):
     d = dict(name="Game", dpi_stages=(400, 1600), active_stage=1, rate_hz=500, lod=1,
              analog=(Analog(6, 3, 4), Analog(7, 1, 2)))
@@ -550,3 +570,53 @@ class FindMiceTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OldMouseTest(unittest.TestCase):
+    def setUp(self):
+        self.fake = OldMouse()
+        self.link = MouseLink(REF, self.fake)
+
+    def sent_params(self, feature, fn):
+        return next(r[4:] for p, r in zip(self.fake.pairs(), self.fake.sent) if p == (feature, fn))
+
+    def test_probe_accepts_mouse_with_only_adjustable_dpi(self):
+        ref = hm._probe(self.fake, "/dev/hidraw1", 1)
+        self.assertEqual((ref.model, ref.unit_id), ("40BD", "1A2B3C4D"))
+
+    def test_dpi_choices_from_2201_list(self):
+        c = hm.dpi_choices(self.link)
+        self.assertEqual((c[0], c[-1], len(c)), (200, 3200, 61))
+
+    def test_read_dpi_2201_has_no_lift_off(self):
+        self.assertEqual(hm.read_dpi(self.link), (800, 800, 0))
+        self.assertFalse(hm.lod_supported(self.link))
+
+    def test_default_dpi_2201_and_2202(self):
+        self.assertEqual(hm.default_dpi(self.link), 1000)
+        fake = FakeMouse()
+        fake.handle_orig = fake.handle
+        fake.handle = lambda f, n, p: (b"\0\0\0\x03\xe8" if (f, n) == (0x2202, 5) else fake.handle_orig(f, n, p))
+        self.assertEqual(hm.default_dpi(MouseLink(REF, fake)), 1000)
+
+    def test_write_dpi_2201_sends_sensor_and_value(self):
+        hm.write_dpi(self.link, 1600, 0)
+        self.assertEqual(self.sent_params(0x2201, 3)[:3], bytes.fromhex("000640"))
+        self.assertEqual(self.fake.dpi, (1600, 1600))
+
+    def test_write_dpi_2201_mismatch(self):
+        orig = self.fake.handle
+        self.fake.handle = lambda f, n, p: (orig(f, n, p) if (f, n) != (0x2201, 3) else (setattr(self.fake, "dpi", (1200, 1200)) or b""))
+        with self.assertRaises(hm.Mismatch) as cm:
+            hm.write_dpi(self.link, 1600, 0)
+        self.assertEqual(cm.exception.value, (1200, 1200, None))
+
+    def test_apply_profile_without_onboard_feature_skips_host_mode(self):
+        self.assertEqual(hm.apply_profile(self.link, profile(analog=())), [])
+        self.assertEqual(self.fake.dpi, (1600, 1600))
+        self.assertNotIn((0x8100, 1), self.fake.pairs())
+
+    def test_restore_without_onboard_writes_default_dpi(self):
+        hm.restore_mouse_profile(self.link, None)
+        self.assertEqual(self.fake.dpi, (1000, 1000))
+        self.assertFalse(any(f == 0x8100 for f, _ in self.fake.pairs()))

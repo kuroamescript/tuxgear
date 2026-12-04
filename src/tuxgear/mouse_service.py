@@ -43,6 +43,7 @@ class MouseState:
     analog: tuple[Analog, ...]
     analog_limits: tuple[int, int, int]  # max actuation, rapid trigger, haptics
     writable: bool
+    onboard_profiles: bool = True  # the mouse has 0x8100
     answering: bool = True  # False: known and its node is still there, but the last discovery got no answer
 
 
@@ -241,7 +242,7 @@ class MouseService(QObject):
                           read_rate(link) if has_rate else 0, tuple(dpi_choices(link)),
                           tuple(rate_choices(link)) if has_rate else (),
                           tuple(read_analog(link, b) for b in range(buttons)), tuple(limits),
-                          self._writable(link.ref))
+                          self._writable(link.ref), link.has(ONBOARD))
 
     def _reread(self, uid: str, link: MouseLink, lines: list[str]) -> Callable[[], None]:
         """Worker side: read the values back after a write; the closure reports lines and the new state."""
@@ -324,6 +325,8 @@ class MouseService(QObject):
             # profile, maybe without an event we saw. A refused host mode stays onboard, so this never loops.
             if state.onboard and (uid not in self._present or not prev.onboard or prev.ref.node != ref.node):
                 appeared.append(uid)
+            elif not state.onboard_profiles and uid not in self._present:
+                appeared.append(uid)  # no mode to read: first discovery, or back after being gone
         self._present = {s.ref.unit_id for s, _ in found if s.answering}
         self.mice.emit([s for s, _ in found])
         # after `mice`, so the lines reach the controls built for this list

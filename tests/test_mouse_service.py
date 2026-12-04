@@ -19,7 +19,7 @@ else:
 
 from tuxgear.controls.hidpp_mouse import WRITE_ALLOWED, Mismatch
 from tuxgear.profiles import Analog, ProfileStore
-from tests.test_hidpp_mouse import ENGLISH, REF, FakeMouse, profile
+from tests.test_hidpp_mouse import ENGLISH, REF, FakeMouse, OldMouse, profile
 
 TREF = replace(REF, node="/nonexistent/tuxgear-test-hidraw")  # never a real node
 UID = TREF.unit_id
@@ -30,6 +30,10 @@ RECONFIGURE = bytes.fromhex("11 01 04 00 01 01 01").ljust(20, b"\0")
 
 class ConnMouse(FakeMouse):
     INDEX = {**FakeMouse.INDEX, 0x1D4B: 4}
+
+
+class OldConnMouse(OldMouse):
+    INDEX = {**OldMouse.INDEX, 0x1D4B: 4}
 
 
 def own_threads():
@@ -798,6 +802,48 @@ class MouseServiceTest(unittest.TestCase):
         self.fake.dev = 2
         node.unlink()  # receiver unplugged
         self.assertEqual(self.rediscover(svc), [])
+
+    def old_mouse(self):
+        """A mouse without 0x8100 has no connect state to read, so discovery is where its profile is applied."""
+        self.fake = OldConnMouse()
+        self.store.put(UID, profile(analog=()))
+        self.store.set_active(UID, "Game")
+
+    def dpi_writes(self):
+        return self.fake.pairs().count((0x2201, 3))
+
+    def test_mouse_without_onboard_profiles_gets_profile_at_first_discovery(self):
+        self.old_mouse()
+        svc = self.service()
+        self.assertFalse(self.discovered(svc).onboard_profiles)
+        self.wait_for(lambda: self.fake.dpi == (1600, 1600))
+
+    def test_mouse_without_onboard_profiles_not_applied_again_while_present(self):
+        self.old_mouse()
+        svc = self.service()
+        self.discovered(svc)
+        self.wait_for(lambda: self.dpi_writes() == 1)
+        svc._applied.clear()
+        svc.discover()
+        self.wait_for(lambda: len(self.got["mice"]) == 2)
+        self.settle()
+        self.assertEqual(self.dpi_writes(), 1)
+
+    def test_mouse_without_onboard_profiles_applied_again_after_it_was_gone(self):
+        self.old_mouse()
+        svc = self.service()
+        self.discovered(svc)
+        self.wait_for(lambda: self.dpi_writes() == 1)
+        self.find = lambda transport: []
+        self.fake.silent_on = {(0x0003, 0)}  # switched off: it answers nowhere, and its node does not exist
+        svc.discover()
+        self.wait_for(lambda: len(self.got["mice"]) == 2)
+        self.assertEqual(self.got["mice"][1], [])
+        self.find = lambda transport: [TREF]
+        self.fake.silent_on = set()
+        svc._applied.clear()
+        svc.discover()
+        self.wait_for(lambda: self.dpi_writes() == 2)
 
 
 if __name__ == "__main__":

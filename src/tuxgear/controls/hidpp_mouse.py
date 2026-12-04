@@ -1,6 +1,7 @@
 """HID++ 2.0 mouse settings: DPI and lift-off, report rate, onboard/host mode, analog buttons.
 
-Protocol facts (features 0x0003 DEVICE_INFO, 0x0005 DEVICE_NAME, 0x2202 EXTENDED_DPI, 0x8061
+Protocol facts (features 0x0003 DEVICE_INFO, 0x0005 DEVICE_NAME, 0x2201 ADJUSTABLE_DPI (older mice, sensor 0 only),
+0x2202 EXTENDED_DPI, 0x8061
 REPORT_RATE, 0x8100 ONBOARD_PROFILES, 0x1B0C analog buttons, error report 0xFF) come from Logitech's
 public HID++ 2.0 documentation and from behaviour observed on the device. No code was copied from
 Solaar (GPL). Every request goes through MouseLink.call, which refuses any (feature, function) pair
@@ -19,15 +20,17 @@ from tuxgear.profiles import Analog, Profile
 RATES_HZ = (125, 250, 500, 1000, 2000, 4000, 8000)  # index = 0x8061 rate index
 # shortcut: LOD 0 (low) is rejected by the PRO X2 SUPERSTRIKE (0x02) and there is no query for supported levels; upgrade when a device reports them.
 LOD_CHOICES = (1, 2)
-READ_ALLOWED = {(0x0000, 0), (0x0000, 1), (0x0003, 0), (0x0005, 0), (0x0005, 1), (0x2202, 1),
+READ_ALLOWED = {(0x0000, 0), (0x0000, 1), (0x0003, 0), (0x0005, 0), (0x0005, 1), (0x2201, 0), (0x2201, 1),
+                (0x2201, 2), (0x2202, 1),
                 (0x2202, 2), (0x2202, 5), (0x8061, 1), (0x8061, 2), (0x8100, 0), (0x8100, 2),
                 (0x8100, 4), (0x1B0C, 0), (0x1B0C, 2)}
 # The report rate (0x8061 fn 3) is not here: the measured mouse acknowledges it and keeps its rate.
-WRITE_ALLOWED = {(0x2202, 6), (0x8100, 1), (0x8100, 3), (0x1B0C, 1)}
+WRITE_ALLOWED = {(0x2201, 3), (0x2202, 6), (0x8100, 1), (0x8100, 3), (0x1B0C, 1)}
 # PRO X2 SUPERSTRIKE, settings tested on the device.
 VERIFIED_MICE: frozenset[str] = frozenset({"40BD"})
 ERROR_NAMES = {0x02: "invalid argument", 0x03: "out of range", 0x05: "rejected by the device",
                0x08: "busy", 0x09: "unsupported"}
+ADJ_DPI = 0x2201
 DPI, RATE, ONBOARD, ANALOG = 0x2202, 0x8061, 0x8100, 0x1B0C
 # Replies are matched by device, feature, function and SWID. Not the battery driver's 0x0A, so neither takes the
 # other's replies; and the next one per request, so a reply that comes after its request timed out is not taken
@@ -130,6 +133,8 @@ def rate_list(flags: int) -> list[int]:
 
 
 def dpi_choices(link: MouseLink) -> list[int]:
+    if not link.has(DPI):  # 0x2201 fn 1: sensor | dpi words, one reply is enough for the old mice
+        return parse_dpi_list(link.call(ADJ_DPI, 1, b"\0")[1:])
     data = b""
     for page in range(32):  # shortcut: hard page cap, real lists fit in a few pages
         data += link.call(DPI, 2, bytes([0, 0, page]))[3:]
@@ -139,19 +144,34 @@ def dpi_choices(link: MouseLink) -> list[int]:
 
 
 def read_dpi(link: MouseLink) -> tuple[int, int, int]:
+    if not link.has(DPI):  # 0x2201 fn 2: sensor | dpi | default dpi; it has no lift-off
+        dpi = int.from_bytes(link.call(ADJ_DPI, 2, b"\0")[1:3], "big")
+        return dpi, dpi, 0
     r = link.call(DPI, 5, b"\0")
     x = int.from_bytes(r[1:3], "big") or int.from_bytes(r[3:5], "big")
     y = int.from_bytes(r[5:7], "big") or int.from_bytes(r[7:9], "big")
     return x, y, r[9]
 
 
+def default_dpi(link: MouseLink) -> int:
+    if not link.has(DPI):
+        return int.from_bytes(link.call(ADJ_DPI, 2, b"\0")[3:5], "big")
+    return int.from_bytes(link.call(DPI, 5, b"\0")[3:5], "big")
+
+
 def lod_supported(link: MouseLink) -> bool:
-    return bool(link.call(DPI, 1, b"\0")[2] & 0x02)
+    return link.has(DPI) and bool(link.call(DPI, 1, b"\0")[2] & 0x02)
 
 
 def write_dpi(link: MouseLink, dpi: int, lod: int) -> None:
     """Without LOD support the LOD byte is sent as 0 and not compared; Mismatch then reports LOD None.
     A level outside LOD_CHOICES is sent only when the mouse already reports it."""
+    if not link.has(DPI):  # lod is ignored: the mouse has no lift-off
+        link.call(ADJ_DPI, 3, b"\0" + dpi.to_bytes(2, "big"))
+        x, y, _ = read_dpi(link)
+        if (x, y) != (dpi, dpi):
+            raise Mismatch((x, y, None))
+        return
     has_lod = lod_supported(link)
     if has_lod and lod not in LOD_CHOICES and lod != read_dpi(link)[2]:
         raise UnusableValue(f"lift-off level {lod} is not one of {LOD_CHOICES}")
@@ -210,6 +230,7 @@ def set_host(link: MouseLink) -> None:
 
 def restore_mouse_profile(link: MouseLink, snapshot: tuple[Analog, ...] | None) -> None:
     """Write the snapshot analog values, then return to onboard mode and profile 1.
+    A mouse without 0x8100 gets its default DPI instead.
 
     A snapshot value the device rejects is skipped. Mode and profile are always restored first;
     then a mode/profile read-back mismatch, or else the first analog read-back mismatch, is raised.
@@ -222,11 +243,14 @@ def restore_mouse_profile(link: MouseLink, snapshot: tuple[Analog, ...] | None) 
             analog_mismatch = analog_mismatch or e
         except (HidppError, ValueError):
             pass  # rejected or not encodable: the onboard profile below is what matters
-    link.call(ONBOARD, 1, bytes([MODE_ONBOARD]))
-    link.call(ONBOARD, 3, b"\x00\x01")
-    got = (_mode(link), int.from_bytes(link.call(ONBOARD, 4)[:2], "big"))
-    if got != (MODE_ONBOARD, 1):
-        raise Mismatch(got)
+    if link.has(ONBOARD):
+        link.call(ONBOARD, 1, bytes([MODE_ONBOARD]))
+        link.call(ONBOARD, 3, b"\x00\x01")
+        got = (_mode(link), int.from_bytes(link.call(ONBOARD, 4)[:2], "big"))
+        if got != (MODE_ONBOARD, 1):
+            raise Mismatch(got)
+    else:  # no onboard memory: the mouse's own setting is its default DPI
+        write_dpi(link, default_dpi(link), read_dpi(link)[2])
     if analog_mismatch:
         raise analog_mismatch
 
@@ -276,7 +300,8 @@ def apply_profile(link: MouseLink, p: Profile) -> list[str]:
     problems: list[str] = []
     dpi = p.dpi_stages[p.active_stage]
     try:
-        if not attempt(problems, tr("Host mode"), lambda: set_host(link), _mode_text):
+        # a mouse without onboard profiles has no mode to leave: its settings are written directly
+        if link.has(ONBOARD) and not attempt(problems, tr("Host mode"), lambda: set_host(link), _mode_text):
             return problems  # onboard mode rejects every other write
         attempt(problems, tr("DPI and lift-off height"), lambda: write_dpi(link, dpi, p.lod),
                 lambda v: dpi_text(v))
@@ -310,7 +335,7 @@ def check_unit(link: MouseLink) -> None:
 def _probe(transport, node: str, dev: int) -> MouseRef | None:
     link = MouseLink(MouseRef("", "", "", node, dev), transport)
     try:
-        if link.call(0x0000, 1)[0] < 2 or not link.has(DPI):
+        if link.call(0x0000, 1)[0] < 2 or not (link.has(DPI) or link.has(ADJ_DPI)):
             return None
         unit_id, model = _unit(link.call(0x0003, 0))
         name = ""
