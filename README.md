@@ -11,6 +11,8 @@ I built TuxGear for myself, for my own Logitech headset. Once it worked, I thoug
 ## Install
 
 ```sh
+git clone https://github.com/kuroamescript/tuxgear.git
+cd tuxgear
 ./install.sh
 ```
 
@@ -130,7 +132,7 @@ Tiers: **verified** means tested on real hardware by the author, **documented** 
 
 ## Report a device
 
-Is your device missing or shows a wrong value? Run `tuxgear probe` and paste its output into a GitHub issue. The command sends nothing to devices and nothing anywhere else.
+Is your device missing or shows a wrong value? Run `tuxgear probe` and paste its output into a [GitHub issue](https://github.com/kuroamescript/tuxgear/issues). The command sends nothing to devices and nothing anywhere else.
 
 ## Known limitations
 
