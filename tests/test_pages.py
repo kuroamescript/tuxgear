@@ -524,6 +524,22 @@ class SettingsPageTest(unittest.TestCase):
         self._language_button(page, "System language").click()
         self.assertFalse(page.restart_button.isVisible())
 
+    def test_unsupported_system_language_shows_english_so_nothing_to_restart(self):
+        from tuxgear import i18n
+        self.addCleanup(i18n.set_language, None)
+        i18n.set_language(None)
+        with mock.patch.dict(os.environ, {"LC_ALL": "fr_FR.UTF-8"}):
+            page, _, _ = self.make()
+            self._language_button(page, "English").click()
+            self.assertFalse(page.restart_button.isVisible())
+
+    def test_german_option_texts(self):
+        from tuxgear import i18n
+        self.addCleanup(i18n.set_language, None)
+        i18n.set_language("de")
+        page, _, _ = self.make()
+        self.assertEqual([b.text() for b in page.language_options.buttons], ["Systemsprache", "Deutsch", "English"])
+
     def test_restart_button_exits_with_restart_code(self):
         page, _, _ = self.make()
         self._language_button(page, "Deutsch").click()

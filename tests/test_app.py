@@ -320,15 +320,16 @@ class AppTest(unittest.TestCase):
                 sound.return_value.stop.assert_called_once_with()
                 mice.return_value.store_error.emit.assert_not_called()
 
-    def run_app_mocked(self, tray_available=True, load_error=None):
+    def run_app_mocked(self, tray_available=True, load_error=None, rc=3, execv_error=None):
         with mock.patch.object(app, "instance_name", return_value=self.name), \
                 mock.patch.object(app, "signal_running_instance", return_value=False), \
                 mock.patch.object(app, "QApplication") as qa, \
                 mock.patch.object(app, "QThreadPool") as pool, \
                 mock.patch.object(app.QSystemTrayIcon, "isSystemTrayAvailable", return_value=tray_available), \
-                mock.patch.object(app, "ScanService"), \
+                mock.patch.object(app, "ScanService") as svc, \
                 mock.patch.object(app, "MainWindow") as mw, \
-                mock.patch.object(app, "Tray"), \
+                mock.patch.object(app, "Tray") as tray_cls, \
+                mock.patch.object(app.os, "execv", side_effect=execv_error) as execv, \
                 mock.patch.object(app, "ProfileStore") as store, \
                 mock.patch.object(app, "MouseService") as mice, \
                 mock.patch.object(app, "HeadsetService") as headsets, \
@@ -341,11 +342,15 @@ class AppTest(unittest.TestCase):
             mice.return_value.stop.side_effect = lambda: events.append("stop")
             headsets.return_value.stop.side_effect = lambda: events.append("headsets stop")
             sound.return_value.stop.side_effect = lambda: events.append("sound stop")
-            qa.return_value.exec.side_effect = lambda: events.append("exec") or 3
+            qa.return_value.exec.side_effect = lambda: events.append("exec") or rc
             pool.globalInstance.return_value.waitForDone.side_effect = lambda *a: events.append("waitForDone")
-            rc = app.run_app()
-        self.mice = mice
-        return rc, events, qa, mw
+            mw.return_value.hide.side_effect = lambda: events.append("hide window")
+            tray_cls.return_value.icon.hide.side_effect = lambda: events.append("hide tray")
+            execv.side_effect = (lambda *a: events.append("execv") or None) if execv_error is None else execv_error
+            svc.return_value.experimental = True
+            result = app.run_app()
+        self.mice, self.execv = mice, execv
+        return result, events, qa, mw
 
     def test_run_app_applies_the_theme_before_any_window(self):
         seen = []  # (the application it styled, whether the window existed already)
@@ -357,6 +362,22 @@ class AppTest(unittest.TestCase):
         rc, events, _, _ = self.run_app_mocked()
         self.assertEqual(rc, 3)
         self.assertEqual(events, ["exec", "stop", "headsets stop", "sound stop", "waitForDone"])
+
+    def test_restart_code_restarts_after_cleanup_with_the_live_experimental_flag(self):
+        rc, events, _, _ = self.run_app_mocked(rc=app.RESTART_CODE)
+        self.assertEqual(events, ["exec", "hide window", "hide tray", "stop", "headsets stop", "sound stop",
+                                  "waitForDone", "execv"])
+        self.execv.assert_called_once_with(sys.executable, [sys.executable, sys.argv[0], "app", "--experimental"])
+
+    def test_failed_restart_is_logged_and_returns_one(self):
+        with self.assertLogs(app.log, "ERROR"):
+            rc, _, _, _ = self.run_app_mocked(rc=app.RESTART_CODE, execv_error=OSError("no such file"))
+        self.assertEqual(rc, 1)
+
+    def test_other_exit_codes_do_not_restart(self):
+        rc, events, _, _ = self.run_app_mocked()
+        self.assertNotIn("execv", events)
+        self.assertNotIn("hide window", events)
 
     def test_broken_profile_file_is_reported_and_the_app_still_starts(self):
         rc, events, _, mw = self.run_app_mocked(load_error=profiles.ProfileStoreError("/x/profiles.json: bad JSON"))

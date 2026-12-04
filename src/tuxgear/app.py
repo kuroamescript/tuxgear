@@ -175,6 +175,9 @@ def run_app(experimental: bool = False, show_window: bool = True) -> int:
         raise_window(window)
     tray.icon.show()
     rc = app.exec()
+    if rc == RESTART_CODE:  # the window would stay frozen on screen while the threads are joined
+        window.hide()
+        tray.icon.hide()
     mice.stop()  # joins the mouse, headset and sound threads before their QObjects go away
     headsets.stop()
     sound.stop()  # also writes an equalizer change still waiting for its write
@@ -182,5 +185,9 @@ def run_app(experimental: bool = False, show_window: bool = True) -> int:
     QThreadPool.globalInstance().waitForDone()
     if rc == RESTART_CODE:
         server.close()
-        os.execv(sys.executable, restart_argv(sys.argv[0], service.experimental))
+        try:
+            os.execv(sys.executable, restart_argv(sys.argv[0], service.experimental))
+        except OSError as e:
+            log.error("could not restart TuxGear: %s", e)
+            return 1
     return rc

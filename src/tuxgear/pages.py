@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 
 from PyQt6 import sip
-from PyQt6.QtCore import pyqtSignal
+from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QHBoxLayout, QInputDialog, QLabel, QMenu, QMessageBox,
                              QPushButton, QStyle, QStyleOptionButton, QToolButton, QVBoxLayout, QWidget)
@@ -295,19 +295,19 @@ class SettingsPage(QWidget):
         self.language_group = QButtonGroup(self)  # button id = index in LANGUAGES
         buttons = []
         for i, (code, text) in enumerate(LANGUAGES):
-            text = tr(text) if code is None else text
+            text = tr("System language") if code is None else text
             b = option_button(text, f"{tr('Language')} {text}")
             self.language_group.addButton(b, i)
             buttons.append(b)
         self.language_options = OptionRow(buttons, 3)
         self.language_group.idClicked.connect(self._language)
         self.restart_line = tone(wrapping_label(tr("The new language shows after TuxGear restarts.")), "muted")
-        self.restart_button = control(QPushButton(tr("Restart TuxGear")), tr("Restart TuxGear"))
-        self.restart_button.clicked.connect(lambda: QApplication.exit(RESTART_CODE))
+        self.restart_button = action_button("view-refresh", tr("Restart TuxGear"),
+                                            lambda: QApplication.exit(RESTART_CODE))
         for w in (self.store_error, self.udev_hint, self.experimental, self.experimental_line, self.auto_apply,
-                  self.solaar_hint, section_label(tr("Language")), self.language_options, self.restart_line,
-                  self.restart_button):
+                  self.solaar_hint, section_label(tr("Language")), self.language_options, self.restart_line):
             box.addWidget(w)
+        box.addWidget(self.restart_button, 0, Qt.AlignmentFlag.AlignLeft)
         box.addStretch()
         self._show_store()
         mice.store_error.connect(self._store_failed)

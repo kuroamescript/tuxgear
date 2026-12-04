@@ -224,10 +224,11 @@ _override: str | None = None
 
 
 def system_language() -> str:
+    """"de" for a German locale, else "en": the only two languages TuxGear shows."""
     for var in ("LC_ALL", "LC_MESSAGES", "LANG"):
         value = os.environ.get(var)
         if value:
-            return value.split("_")[0].split(".")[0].lower()
+            return "de" if value.split("_")[0].split(".")[0].lower() == "de" else "en"
     return "en"
 
 

@@ -60,3 +60,7 @@ class I18nTest(unittest.TestCase):
         from tuxgear import i18n
         with mock.patch.dict("os.environ", {"LC_ALL": "", "LC_MESSAGES": "", "LANG": "en_US.UTF-8"}):
             self.assertEqual(i18n.system_language(), "en")
+        with mock.patch.dict("os.environ", {"LC_ALL": "fr_FR.UTF-8"}):
+            self.assertEqual(i18n.system_language(), "en")  # no French: English is what shows
+        with mock.patch.dict("os.environ", {"LC_ALL": "de_AT.UTF-8"}):
+            self.assertEqual(i18n.system_language(), "de")
