@@ -315,8 +315,10 @@ class MouseService(QObject):
                 continue
             if prev is not None and not prev.answering:
                 back.append(state)
-            # Only onboard values are the mouse's own: the snapshot "Mouse profile" restores later.
-            if not self.store.broken and state.onboard and state.analog and self.store.snapshot(uid) is None:
+            # Only onboard values are the mouse's own (a mouse without 0x8100 always is): the snapshot
+            # "Mouse profile" restores later.
+            if (not self.store.broken and (state.onboard or not state.onboard_profiles) and state.analog 
+                    and self.store.snapshot(uid) is None):
                 try:
                     self.store.set_snapshot(uid, state.analog)
                 except ProfileStoreError as e:

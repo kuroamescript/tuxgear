@@ -809,6 +809,19 @@ class MouseServiceTest(unittest.TestCase):
         self.store.put(UID, profile(analog=()))
         self.store.set_active(UID, "Game")
 
+    def test_mouse_without_onboard_profiles_keeps_its_first_analog_snapshot(self):
+        class WithAnalog(OldConnMouse):
+            INDEX = {**OldConnMouse.INDEX, 0x1B0C: 12}
+        self.old_mouse()
+        self.fake = WithAnalog()
+        svc = self.service()
+        self.discovered(svc)
+        self.assertEqual(self.store.snapshot(UID), (Analog(5, 2, 3), Analog(5, 2, 3)))
+        self.fake.analog[0][:3] = [9, 9, 9]
+        svc.discover()
+        self.wait_for(lambda: len(self.got["mice"]) == 2)
+        self.assertEqual(self.store.snapshot(UID)[0], Analog(5, 2, 3))
+
     def dpi_writes(self):
         return self.fake.pairs().count((0x2201, 3))
 

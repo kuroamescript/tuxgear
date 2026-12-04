@@ -1,10 +1,10 @@
 """HID++ 2.0 mouse settings: DPI and lift-off, report rate, onboard/host mode, analog buttons.
 
-Protocol facts (features 0x0003 DEVICE_INFO, 0x0005 DEVICE_NAME, 0x2201 ADJUSTABLE_DPI (older mice, sensor 0 only),
-0x2202 EXTENDED_DPI, 0x8061
+Protocol facts (features 0x0003 DEVICE_INFO, 0x0005 DEVICE_NAME, 0x2202 EXTENDED_DPI, 0x8061
 REPORT_RATE, 0x8100 ONBOARD_PROFILES, 0x1B0C analog buttons, error report 0xFF) come from Logitech's
-public HID++ 2.0 documentation and from behaviour observed on the device. No code was copied from
-Solaar (GPL). Every request goes through MouseLink.call, which refuses any (feature, function) pair
+public HID++ 2.0 documentation and from behaviour observed on the device. The 0x2201 ADJUSTABLE_DPI facts
+(older mice, sensor 0 only) come from libratbag's src/hidpp20.c (MIT licence). Protocol facts only: no code
+was copied from libratbag or from Solaar (GPL). Every request goes through MouseLink.call, which refuses any (feature, function) pair
 outside READ_ALLOWED | WRITE_ALLOWED before anything is sent.
 """
 import itertools
