@@ -14,6 +14,7 @@ from tuxgear.model import Reading, Tier
 from tuxgear.mouse_service import MouseState
 from tuxgear.mouse_tabs import build_mouse_settings
 from tuxgear.pages import ProfileRow, action_button
+from tuxgear.sound_config import Target
 from tuxgear.sound_tab import outputs
 from tuxgear.tray import status_label, tier_label, battery_text
 from tuxgear.widgets import control, focus_stops, new_form, plain_tip, tone, wrapping_label
@@ -54,7 +55,7 @@ def detail_rows(r: Reading, mouse: MouseState | None = None) -> list[tuple[str, 
 
 
 # shortcut: the kind comes from the driver id or a matching mouse; upgrade when a Reading carries its kind.
-HEADSET_SOURCES = {"astro_a50x"}
+HEADSET_SOURCES = {"astro_a50x", "pipewire"}
 
 
 def mouse_controls(mouse: MouseState) -> tuple[bool, bool, bool]:
@@ -78,6 +79,11 @@ def placeholder(mouse: MouseState) -> Reading:
     except ValueError:
         pid = 0
     return Reading(mouse.ref.name, 0x046D, pid, Tier.DOCUMENTED, "hidpp", "no_battery", None, mouse.ref.unit_id)
+
+
+def sound_placeholder(target: Target) -> Reading:
+    """The reading of a headset that only shows up as an audio output: no battery, only the Sound section."""
+    return Reading(target.label, target.vid, target.pid, Tier.DOCUMENTED, "pipewire", "no_battery", None)
 
 
 def pair(readings: list[Reading], mice: list[MouseState]) -> list[tuple[Reading, MouseState | None]]:
@@ -175,7 +181,7 @@ class DevicePage(QWidget):
     """One device: header, notes, profile row (mice), settings as sections (a mouse, or an A50 X base or its sound),
     then the Technical details.
 
-    audio: the surround outputs of the Sound section (A50 X with sound available), else None; a change rebuilds the
+    audio: the surround outputs of the Sound section (the headset sound plays into, while sound is available), else None; a change rebuilds the
     page, as a change of `controls` (mouse) or `node` and `writable` (headset) does.
     """
 

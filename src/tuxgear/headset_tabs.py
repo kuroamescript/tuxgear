@@ -1,5 +1,5 @@
 """A50 X settings as plain sections on the headset's page. Clicks go to HeadsetService; its signals update the
-options. The Sound section (sound_tab) comes first while the sound service finds the A50 X Game sink.
+options. The Sound section (sound_tab) comes first while the sound service finds a Logitech USB headset sink.
 
 The base station reports none of these values, so an option is checked only for a value TuxGear set (or is
 setting).

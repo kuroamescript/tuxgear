@@ -76,9 +76,9 @@ The noise filter levels come from the A50 Gen 5, which uses the same commands. T
 
 ## Sound
 
-For the A50 X, the "Sound" section is the first one on the headset's page. It shows up only when the A50 X is found, its Game channel exists, and `pw-cli`, `pw-dump`, `pactl` and `systemctl` are installed.
+The "Sound" section works with every Logitech USB headset that shows up as an audio output, and it is the first section on that headset's page. It shows up only while such an output exists and `pw-cli`, `pw-dump`, `pactl` and `systemctl` are installed. A headset that TuxGear cannot read otherwise gets a page of its own with only the Sound section. One headset at a time: the A50 X (its Game channel) first, else the first Logitech USB output by name. The A50 X Chat channel is never used. When another headset takes over, TuxGear writes the sound setup for it and asks you to restart the audio from the window.
 
-- Surround: one button per surround profile, "EQ only" (the equalizer without surround) and "Off" (the Game channel as it is).
+- Surround: one button per surround profile, "EQ only" (the equalizer without surround) and "Off" (the headset's output as it is).
 - Equalizer: a preset (Neutral, Game, Movie, Music, Voice, Bass) or "Own values". The preamp (-15 to +3 dB) and the ten bands from 32 Hz to 16 kHz (-12 to +12 dB) show only for "Own values". A change is heard when you let go of the slider. Moving a slider switches to "Own values".
 
 "Set up surround", below the surround buttons, opens a window with the rest:
@@ -137,7 +137,7 @@ Is your device missing or shows a wrong value? Run `tuxgear probe` and paste its
 - Mouse settings only work on Logitech HID++ mice. The report rate is shown but not changed, because the tested mouse accepted the command without changing the rate. Lift-off offers medium and high only.
 - Headset settings cannot be read back from the base station, so the window may differ from the real value if you changed it elsewhere.
 - Mouse settings are lost when the mouse is switched off. TuxGear applies them again on the next connect, but only while it is running, "Load the saved profile when the mouse connects" is on, a saved profile is active, and the mouse is verified or "Allow changes on untested devices" is on.
-- Sound works only on the A50 X Game channel, with PipeWire. Without `pw-cli`, `pw-dump`, `pactl` or `systemctl` the Sound section is hidden.
+- Sound works only with a Logitech USB headset, one at a time, and with PipeWire. A Logitech USB speaker counts as a headset. Without `pw-cli`, `pw-dump`, `pactl` or `systemctl` the Sound section is hidden.
 - Changing the surround profiles needs a PipeWire restart, which cuts Discord's audio until you restart Discord.
 - TuxGear does not remap buttons or record macros. The PRO X2 SUPERSTRIKE has no HID++ feature to remap its own buttons, so this has to happen in the Linux input system: use [input-remapper](https://github.com/sezanzeb/input-remapper). TuxGear does not touch the input devices that input-remapper uses.
 

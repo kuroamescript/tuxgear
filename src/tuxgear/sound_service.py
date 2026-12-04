@@ -1,4 +1,4 @@
-"""Equalizer, surround profiles and output switching for the A50 X Game channel, off the GUI thread.
+"""Equalizer, surround profiles and output switching for the connected Logitech USB headset, off the GUI thread.
 
 Every pw-cli, pw-dump, pactl and systemctl call runs on one serial worker; results come back to the GUI
 thread as closures, so the ProfileStore and all public signals stay on the GUI thread. The sound conf is
@@ -20,14 +20,14 @@ from tuxgear.i18n import tr
 from tuxgear.mouse_service import Serial
 from tuxgear.profiles import ProfileStore, ProfileStoreError, store_problem
 from tuxgear.sound_config import (
-    CONF_PATH, DEFAULT_EXCEPTIONS, EQ_NODE, FREQS, GAIN_RANGE, GAME_SINK, NAME_MAX, PREAMP_RANGE, PRESETS,
-    SoundSettings, SurroundProfile, clamped, live_params, node_name, wav_problem, write_conf)
+    A50X, CONF_PATH, DEFAULT_EXCEPTIONS, EQ_NODE, FREQS, GAIN_RANGE, NAME_MAX, PREAMP_RANGE, PRESETS, SoundSettings,
+    SurroundProfile, Target, clamped, conf_target, live_params, node_name, pick_target, wav_problem, write_conf)
 
 log = logging.getLogger(__name__)
 
 TOOLS = ("pw-cli", "pw-dump", "pactl", "systemctl")
 RESTART = ("systemctl", "--user", "restart", "pipewire", "pipewire-pulse", "wireplumber")
-SINKS = ("pactl", "-f", "json", "list", "short", "sinks")
+SINKS = ("pactl", "-f", "json", "list", "sinks")
 WRITE_DELAY_MS = 1000
 SINK_WAIT_S = 10  # how long restart_audio waits for the sinks to come back
 DEFAULT = SoundSettings(*PRESETS["Neutral"], "Neutral", (), DEFAULT_EXCEPTIONS)
@@ -37,9 +37,10 @@ DEFAULT = SoundSettings(*PRESETS["Neutral"], "Neutral", (), DEFAULT_EXCEPTIONS)
 class SoundState:
     available: bool
     settings: SoundSettings  # saved values plus changes still being applied
-    active: str  # the default sink: a TuxGear node, GAME_SINK or any other sink name
+    active: str  # the default sink: a TuxGear node, the target's sink or any other sink name
     needs_restart: bool
     restarting: bool = False  # restart_audio() is running; another request is ignored meanwhile
+    target: Target | None = None  # the headset sound plays into; None = no Logitech USB headset
 
 
 class NotRunning(Exception):
@@ -77,7 +78,7 @@ class SoundService(QObject):
         self._conf = Path(conf)
         self._settings = store.sound()  # confirmed; None until TuxGear has sound settings
         self._wanted: tuple | None = None  # (gains, preamp, preset) sent to PipeWire, not confirmed yet
-        self._available, self._active = False, ""
+        self._target, self._active = None, ""
         self._running: frozenset[str] | None = None  # TuxGear filter sinks seen by the last refresh
         # a changed WAV: the node names do not show it
         # shortcut: lost when TuxGear restarts; read module args from pw-dump if that matters
@@ -132,8 +133,11 @@ class SoundService(QObject):
             raise subprocess.CalledProcessError(done.returncode, list(argv), done.stdout, done.stderr)
         return done.stdout
 
+    def _sink_list(self) -> list[dict]:
+        return json.loads(self._cmd(*SINKS))
+
     def _sinks(self) -> dict[int, str]:
-        return {s["index"]: s["name"] for s in json.loads(self._cmd(*SINKS))}
+        return {s["index"]: s["name"] for s in self._sink_list()}
 
     def _filters(self) -> dict[str, int]:
         """Node name -> id of every running TuxGear filter sink."""
@@ -144,14 +148,14 @@ class SoundService(QObject):
                 found[name] = obj["id"]
         return found
 
-    def _probe(self) -> tuple[bool, str, frozenset[str] | None]:
+    def _probe(self) -> tuple[Target | None, str, frozenset[str] | None]:
         if not all(self._which(t) for t in TOOLS):
-            return False, "", None
-        available = GAME_SINK in self._sinks().values()
-        return available, self._cmd("pactl", "get-default-sink").strip(), frozenset(self._filters())
+            return None, "", None
+        target = pick_target(self._sink_list())
+        return target, self._cmd("pactl", "get-default-sink").strip(), frozenset(self._filters())
 
-    def _switch(self, target: str, exceptions: tuple[str, ...]) -> None:
-        """Make target the default sink and move streams from the Game sink and TuxGear's sinks to it."""
+    def _switch(self, target: str, exceptions: tuple[str, ...], headset: str) -> None:
+        """Make target the default sink and move streams from the headset's sink and TuxGear's sinks to it."""
         sinks = self._sinks()
         if target not in sinks.values():
             raise NotRunning(target)
@@ -162,7 +166,7 @@ class SoundService(QObject):
             props = s.get("properties") or {}
             names = (props.get("application.name", ""), props.get("node.name", ""))
             source = sinks.get(s["sink"], "")
-            if (source == target or not (source == GAME_SINK or _ours(source)) or names[1] in outputs
+            if (source == target or not (source == headset or _ours(source)) or names[1] in outputs
                     or any(w in n.lower() for w in words for n in names)):
                 continue
             try:
@@ -170,9 +174,9 @@ class SoundService(QObject):
             except subprocess.CalledProcessError:
                 log.debug("stream %s ended before it could be moved", s["index"])
 
-    def _restart(self, back: str | None, exceptions: tuple[str, ...]) -> None:
+    def _restart(self, back: str | None, exceptions: tuple[str, ...], headset: str) -> None:
         self._cmd(*RESTART, timeout=60)
-        wanted = {GAME_SINK} | ({back} if back else set())
+        wanted = {headset} | ({back} if back else set())
         deadline = time.monotonic() + SINK_WAIT_S
         while time.monotonic() < deadline:
             try:
@@ -183,7 +187,7 @@ class SoundService(QObject):
             if self._halt.wait(0.25):
                 return
         if back:
-            self._switch(back, exceptions)
+            self._switch(back, exceptions, headset)
 
     # --- state (GUI thread) --------------------------------------------------------------------
 
@@ -209,7 +213,8 @@ class SoundService(QObject):
         mismatch = self._running is not None and self._running != self._expected()
         # A broken store shows defaults, so the node names would always differ.
         restart = self._restart_due or (not self.store.broken and mismatch)
-        self.state.emit(SoundState(self._available, self._shown(), self._active, restart, self._restarting))
+        self.state.emit(SoundState(self._target is not None, self._shown(), self._active, restart, self._restarting,
+                                   self._target))
 
     def _write(self, settings: SoundSettings | None = None) -> None:
         self._timer.stop()
@@ -217,7 +222,7 @@ class SoundService(QObject):
         if self.store.broken:
             return  # the settings shown are defaults, not the user's: writing them would drop the profiles
         try:
-            write_conf(settings or self._current(), self._conf)
+            write_conf(settings or self._current(), self._target or A50X, self._conf)
         except OSError as e:
             self.problem.emit(tr("The sound settings cannot be written ({error}).").format(error=e))
 
@@ -253,11 +258,21 @@ class SoundService(QObject):
 
     # --- public --------------------------------------------------------------------------------
 
+    def _follow_headset(self) -> None:
+        """A conf for another headset than the connected one is written anew; PipeWire loads it only after the
+        user restarts the audio."""
+        old = conf_target(self._conf)
+        if self._target is None or self._settings is None or old in (None, self._target.sink) or self.store.broken:
+            return
+        self._write()
+        self._restart_due = True
+
     def refresh(self) -> None:
         """Read availability, the default sink and the running filter sinks. Changes nothing."""
         def done(facts, error):
             if error is None:  # a failed probe (PipeWire busy for a moment) is no answer: the last facts stay
-                self._available, self._active, self._running = facts
+                self._target, self._active, self._running = facts
+                self._follow_headset()
             self._emit()
         self._post("refresh", self._probe, done)
 
@@ -307,8 +322,9 @@ class SoundService(QObject):
         self._emit()
 
     def set_mode(self, target: str) -> None:
-        """Switch to a TuxGear sink (EQ_NODE or a surround node) or straight to GAME_SINK ("Off")."""
-        if target != GAME_SINK and not _ours(target):
+        """Switch to a TuxGear sink (EQ_NODE or a surround node) or straight to the headset's sink ("Off")."""
+        headset = (self._target or A50X).sink
+        if target != headset and not _ours(target):
             raise ValueError(f"not a TuxGear sink: {target!r}")
         exceptions = self._current().exceptions
 
@@ -318,7 +334,7 @@ class SoundService(QObject):
             else:
                 self.problem.emit(error)
             self._emit()
-        self._post("mode", lambda: self._switch(target, exceptions), done)
+        self._post("mode", lambda: self._switch(target, exceptions, headset), done)
 
     def add_profile(self, name: str, wav: str) -> None:
         """Add a surround profile, or change the WAV of the profile with this name."""
@@ -360,7 +376,7 @@ class SoundService(QObject):
         if self._timer.isActive() or self._conf.exists():
             self._write(self._shown())  # what PipeWire loads: newest values, no missing WAV; a removed conf stays removed
         back = self._active if _ours(self._active) and self._active in self._expected() else None
-        exceptions = self._current().exceptions
+        exceptions, headset = self._current().exceptions, (self._target or A50X).sink
 
         def done(_, error):
             self._restarting = False  # shown by the refresh's state, which also says whether a restart is still due
@@ -370,5 +386,5 @@ class SoundService(QObject):
                 self.problem.emit(error)
             self.refresh()
         self._restarting = True
-        self._post("restart", lambda: self._restart(back, exceptions), done)
+        self._post("restart", lambda: self._restart(back, exceptions, headset), done)
         self._emit()

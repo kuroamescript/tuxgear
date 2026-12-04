@@ -1,8 +1,8 @@
-"""PipeWire sound config for the A50 X Game channel: 10-band equalizer, surround profiles, EQ-only sink.
+"""PipeWire sound config for a Logitech USB headset: 10-band equalizer, surround profiles, EQ-only sink.
 
 Everything lands in one drop-in file with one filter-chain sink per surround profile and one stereo
-EQ-only sink, all playing into the A50 X Game sink. A surround sink convolves each of its 7.1 channels with the
-left-ear and right-ear impulse responses of the profile's HeSuVi WAV, mixes them per ear with the preamp as gain
+EQ-only sink, all playing into the headset's sink (the A50 X Game sink, else the first Logitech USB sink). A
+surround sink convolves each of its 7.1 channels with the left-ear and right-ear impulse responses of the profile's HeSuVi WAV, mixes them per ear with the preamp as gain
 and runs each ear through the ten equalizer biquads; the EQ-only sink runs its two channels through the same mixer
 and biquads. The HeSuVi channel map (which of the 14 WAV channels holds the impulse response for which speaker and
 ear) is a public fact of the HeSuVi format.
@@ -37,7 +37,7 @@ PRESETS: dict[str, tuple[tuple[float, ...], float]] = {
 DEFAULT_EXCEPTIONS = ("WEBRTC VoiceEngine", "discord")
 NAME_MAX = 32  # characters of a surround profile name: it is a button text in the Audio tab
 
-GAME_SINK = "alsa_output.usb-Logitech_A50_X-00.stereo-game"  # shortcut: A50 X Game channel only, add a sink choice for other headsets
+GAME_SINK = "alsa_output.usb-Logitech_A50_X-00.stereo-game"
 EQ_NODE = "tuxgear-eq"
 # PipeWire reads $XDG_CONFIG_HOME/pipewire, else ~/.config/pipewire; profiles.default_path uses the same base
 _CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
@@ -49,6 +49,17 @@ _SOURCES = ("FL", "SL", "RL", "FC", "FR", "SR", "RR", "LFE")  # mixer inputs 1..
 _HESUVI = {"FL": (0, 1), "SL": (2, 3), "RL": (4, 5), "FC": (6, 13), "FR": (8, 7), "SR": (10, 9), "RR": (12, 11),
            "LFE": (6, 13)}
 _PCM, _FLOAT, _EXTENSIBLE = 1, 3, 0xFFFE
+
+
+@dataclass(frozen=True)
+class Target:
+    sink: str  # the PipeWire sink TuxGear's sinks play into
+    label: str  # start of their descriptions: "A50 X Game", else the sink's device.description
+    vid: int
+    pid: int
+
+
+A50X = Target(GAME_SINK, "A50 X Game", 0x046D, 0x0B0B)
 
 
 @dataclass(frozen=True)
@@ -118,6 +129,37 @@ def wav_problem(path: str) -> str | None:
     return None
 
 
+def pick_target(sinks: list[dict]) -> Target | None:
+    """The sink to play into, from the entries of `pactl -f json list sinks`: the A50 X Game sink, else the first
+    Logitech USB sink by name (never the A50 X Chat sink). Odd entries are skipped."""
+    if any(isinstance(s, dict) and s.get("name") == GAME_SINK for s in sinks):
+        return A50X
+    found = []
+    for s in sinks:
+        try:
+            name, props = s["name"], s["properties"]
+            vid, pid = int(props["device.vendor.id"], 16), int(props["device.product.id"], 16)
+            # shortcut: PipeWire sets no form factor, a Logitech USB speaker counts too; filter by
+            # HeadsetControl/driver ids if that ever matters
+            if (vid == 0x046D and props["device.bus"] == "usb" and pid != A50X.pid
+                    and isinstance(name, str) and not name.startswith("tuxgear-")):
+                label = props.get("device.description")
+                found.append(Target(name, label if isinstance(label, str) and label else name, vid, pid))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return min(found, key=lambda t: t.sink, default=None)
+
+
+def conf_target(path: Path = CONF_PATH) -> str | None:
+    """The sink the conf on disk plays into, or None when there is no conf or it names none."""
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except OSError:
+        return None
+    m = re.search(r'target\.object\s*=\s*("(?:[^"\\]|\\.)*")', text)
+    return json.loads(m.group(1)) if m else None
+
+
 def _linear(db: float) -> str:
     return f"{10 ** (db / 20):.4f}"
 
@@ -142,7 +184,7 @@ def _ear(ear: str, settings: SoundSettings, inputs: list[str]) -> tuple[list[str
     return nodes, links
 
 
-def _module(node: str, description: str, positions: tuple[str, ...], nodes: list[str], links: list[str]) -> str:
+def _module(node: str, target: Target, description: str, positions: tuple[str, ...], nodes: list[str], links: list[str]) -> str:
     sep = "\n" + " " * 20
     desc = _string(description)
     inputs = " ".join(f'"copy{p}:In"' for p in positions)
@@ -173,14 +215,14 @@ def _module(node: str, description: str, positions: tuple[str, ...], nodes: list
                 node.passive   = true
                 audio.channels = 2
                 audio.position = [ FL FR ]
-                target.object  = "{GAME_SINK}"
+                target.object  = {_string(target.sink)}
                 stream.dont-remix = true
             }}
         }}
     }}"""
 
 
-def _surround(profile: SurroundProfile, settings: SoundSettings) -> str:
+def _surround(profile: SurroundProfile, settings: SoundSettings, target: Target) -> str:
     wav = _string(profile.wav)
     nodes = [f"{{ type = builtin label = copy name = copy{p} }}" for p in _POSITIONS]
     links = []
@@ -193,31 +235,31 @@ def _surround(profile: SurroundProfile, settings: SoundSettings) -> str:
         n, l = _ear(ear, settings, [f"conv{src}_{ear}:Out" for src in _SOURCES])
         nodes += n
         links += l
-    return _module(node_name(profile), f"A50 X Game – {profile.name}", _POSITIONS, nodes, links)
+    return _module(node_name(profile), target, f"{target.label} – {profile.name}", _POSITIONS, nodes, links)
 
 
-def _eq_only(settings: SoundSettings) -> str:
+def _eq_only(settings: SoundSettings, target: Target) -> str:
     nodes = ["{ type = builtin label = copy name = copyFL }", "{ type = builtin label = copy name = copyFR }"]
     links = []
     for ear, src in (("L", "FL"), ("R", "FR")):
         n, l = _ear(ear, settings, [f"copy{src}:Out"])
         nodes += n
         links += l
-    return _module(EQ_NODE, "A50 X Game – " + tr("EQ only"), ("FL", "FR"), nodes, links)
+    return _module(EQ_NODE, target, f"{target.label} – " + tr("EQ only"), ("FL", "FR"), nodes, links)
 
 
-def render(settings: SoundSettings) -> str:
+def render(settings: SoundSettings, target: Target = A50X) -> str:
     """The conf text; profiles whose WAV is missing or invalid are left out."""
-    modules = [_surround(p, settings) for p in settings.profiles if wav_problem(p.wav) is None]
-    modules.append(_eq_only(settings))
+    modules = [_surround(p, settings, target) for p in settings.profiles if wav_problem(p.wav) is None]
+    modules.append(_eq_only(settings, target))
     return ("# Written by TuxGear from its sound settings. Changes here are overwritten.\n"
             "context.modules = [\n" + "\n".join(modules) + "\n]\n")
 
 
-def write_conf(settings: SoundSettings, path: Path = CONF_PATH) -> None:
+def write_conf(settings: SoundSettings, target: Target = A50X, path: Path = CONF_PATH) -> None:
     """Write the conf atomically (temp file + os.replace); raises OSError and keeps the old file."""
     path = Path(path)
-    text = render(settings)
+    text = render(settings, target)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".tuxgear-sound-")
     try:

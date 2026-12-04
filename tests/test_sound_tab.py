@@ -21,7 +21,7 @@ else:
     from tuxgear import sound_service as ss, sound_tab
 
 from tuxgear.profiles import ProfileStore
-from tuxgear.sound_config import EQ_NODE, GAME_SINK, PRESETS, SurroundProfile, write_conf
+from tuxgear.sound_config import EQ_NODE, GAME_SINK, PRESETS, SurroundProfile, Target, write_conf
 from tests.test_headset_tabs import check_group_keyboard
 from tests.test_hidpp_mouse import ENGLISH
 from tests.test_sound_config import wav
@@ -50,7 +50,7 @@ def sound_service(test, store, audio):
     d = Path(tmp.name)
     conf = d / "61-tuxgear-sound.conf"
     if store.sound() is not None:
-        write_conf(store.sound(), conf)
+        write_conf(store.sound(), path=conf)
     svc = ss.SoundService(store, run=audio, which=audio.which, conf=conf)
     test.addCleanup(svc.stop)
     return svc
@@ -181,6 +181,10 @@ class SoundTabTest(unittest.TestCase):
         self.assertEqual(sound_tab.outputs(state), ((ATMOS, "Dolby Atmos"), (EQ_NODE, "EQ only"), (GAME_SINK, "Off")))
         self.wav.unlink()
         self.assertEqual([t for t, _ in sound_tab.outputs(state)], [EQ_NODE, GAME_SINK])
+
+    def test_off_option_is_target_sink(self):
+        state = replace(refreshed(self.app, self.svc), target=Target("g535-sink", "G535", 0x046D, 0x0A87))
+        self.assertEqual(sound_tab.outputs(state)[-1], ("g535-sink", "Off"))
 
     def test_every_control_is_named_labelled_and_reachable(self):
         tab = self.build()

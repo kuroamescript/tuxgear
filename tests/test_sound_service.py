@@ -19,7 +19,8 @@ else:
     from tuxgear import sound_service as ss
 
 from tuxgear.profiles import ProfileStore, ProfileStoreError
-from tuxgear.sound_config import EQ_NODE, GAME_SINK, PRESETS, SurroundProfile, live_params, node_name, write_conf
+from tuxgear.sound_config import (
+    A50X, EQ_NODE, GAME_SINK, PRESETS, SurroundProfile, Target, conf_target, live_params, node_name, write_conf)
 from tests.test_hidpp_mouse import ENGLISH
 from tests.test_sound_config import wav
 
@@ -27,7 +28,14 @@ ATMOS = node_name(SurroundProfile("Dolby Atmos", ""))
 SPEAKERS = "alsa_output.pci-0000_00_1f.3.analog-stereo"
 OTHER_FILTER = "other-filter-sink"  # a filter sink of another program
 RESTART = ["systemctl", "--user", "restart", "pipewire", "pipewire-pulse", "wireplumber"]
-SINKS_CMD = ["pactl", "-f", "json", "list", "short", "sinks"]
+SINKS_CMD = ["pactl", "-f", "json", "list", "sinks"]
+G535 = "alsa_output.usb-Logitech_G535-00.analog-stereo"
+G535_TARGET = Target(G535, "G535", 0x046D, 0x0A87)
+
+
+def logitech(pid, description):
+    return {"device.vendor.id": "0x046d", "device.product.id": pid, "device.bus": "usb",
+            "device.description": description}
 
 
 def own_threads():
@@ -45,6 +53,7 @@ class FakeAudio:
         self.sinks = [GAME_SINK, EQ_NODE, ATMOS, SPEAKERS]
         self.nodes = {EQ_NODE: 71, ATMOS: 72}  # running TuxGear filter sinks for pw-dump
         self.default = GAME_SINK
+        self.props = {GAME_SINK: logitech("0x0b0b", "A50 X"), G535: logitech("0x0a87", "G535")}  # sink -> properties
         self.inputs: list[dict] = []
         self.errors: dict[str, Exception] = {}  # first or second word of a command -> raised for it
         self.gate: threading.Event | None = None  # when set, the first pw-cli call waits for it
@@ -88,8 +97,8 @@ class FakeAudio:
                       {"id": 0, "type": "PipeWire:Interface:Core", "info": None}]
             return json.dumps(nodes)
         if argv == SINKS_CMD:
-            return json.dumps([{"index": self.index(n), "name": n, "driver": "PipeWire", "state": "RUNNING"}
-                               for n in self.sinks])
+            return json.dumps([{"index": self.index(n), "name": n, "driver": "PipeWire", "state": "RUNNING",
+                                "properties": self.props.get(n, {})} for n in self.sinks])
         if argv == ["pactl", "get-default-sink"]:
             return self.default + "\n"
         if argv == ["pactl", "-f", "json", "list", "sink-inputs"]:
@@ -175,7 +184,7 @@ class SoundServiceTest(unittest.TestCase):
     def ready(self):
         """A service that has seen PipeWire once: the Atmos profile is stored, in the conf and running."""
         self.store.set_sound(replace(ss.DEFAULT, profiles=(SurroundProfile("Dolby Atmos", str(self.surround_wav)),)))
-        write_conf(self.store.sound(), self.conf)
+        write_conf(self.store.sound(), path=self.conf)
         svc = self.service()
         self.refreshed(svc)
         return svc
@@ -198,7 +207,7 @@ class SoundServiceTest(unittest.TestCase):
         self.audio.nodes = {}
         svc = self.service()
         state = self.refreshed(svc)
-        self.assertEqual(state, ss.SoundState(True, ss.DEFAULT, GAME_SINK, False))
+        self.assertEqual(state, ss.SoundState(True, ss.DEFAULT, GAME_SINK, False, target=A50X))
         self.assertNotIn(threading.main_thread(), self.audio.threads)
         self.assertEqual(set(self.gui), {threading.main_thread()})
         self.assertEqual(self.got["problem"], [])
@@ -241,7 +250,7 @@ class SoundServiceTest(unittest.TestCase):
         self.audio.nodes = {EQ_NODE: 71}
         self.assertTrue(self.refreshed(svc).needs_restart)
         with mock.patch.dict(os.environ, {"LC_ALL": "de_DE.UTF-8"}):  # the conf text differs, the nodes do not
-            write_conf(self.store.sound(), self.conf)
+            write_conf(self.store.sound(), path=self.conf)
         self.audio.nodes = {EQ_NODE: 71, ATMOS: 72}
         self.assertFalse(self.refreshed(svc).needs_restart)
         self.conf.unlink()  # without the conf a restart loads nothing of TuxGear
@@ -356,7 +365,7 @@ class SoundServiceTest(unittest.TestCase):
             self.wait_for(lambda: writes.call_count == 1, timeout=2)
             first = time.monotonic()
             self.assertIn('"Gain" = 5.0', self.conf.read_text())
-            self.assertEqual(writes.call_args.args, (self.store.sound(), self.conf))
+            self.assertEqual(writes.call_args.args, (self.store.sound(), A50X, self.conf))
             svc.set_gain(2, 6.0)
             self.wait_for(lambda: writes.call_count == 2, timeout=2)
             self.assertGreaterEqual(time.monotonic() - first, 0.9)
@@ -479,6 +488,61 @@ class SoundServiceTest(unittest.TestCase):
             with self.subTest(target=target), self.assertRaises(ValueError):
                 svc.set_mode(target)
 
+    # --- another Logitech headset ----------------------------------------------------------------
+
+    def g535(self):
+        """Only a G535 plugged in; the Atmos profile is stored and written for the G535."""
+        self.audio.sinks = [G535, EQ_NODE, ATMOS, SPEAKERS]
+        self.audio.default = G535
+        self.store.set_sound(replace(ss.DEFAULT, profiles=(SurroundProfile("Dolby Atmos", str(self.surround_wav)),)))
+        write_conf(self.store.sound(), G535_TARGET, self.conf)
+        svc = self.service()
+        self.refreshed(svc)
+        return svc
+
+    def test_available_with_other_logitech_headset(self):
+        self.audio.sinks = [G535, SPEAKERS]
+        state = self.refreshed(self.service())
+        self.assertTrue(state.available)
+        self.assertEqual(state.target, G535_TARGET)
+
+    def test_off_switches_to_target_sink(self):
+        svc = self.g535()
+        svc.set_mode(ATMOS)
+        self.wait_for(lambda: self.got["state"][-1].active == ATMOS)
+        svc.set_mode(G535)
+        self.wait_for(lambda: self.got["state"][-1].active == G535)
+        self.assertEqual(self.got["problem"], [])
+        with self.assertRaises(ValueError):
+            svc.set_mode(GAME_SINK)
+
+    def test_streams_moved_from_target_sink(self):
+        svc = self.g535()
+        self.audio.stream(100, G535, app="Firefox", node="Firefox")
+        svc.set_mode(EQ_NODE)
+        self.wait_for(lambda: self.got["state"][-1].active == EQ_NODE)
+        self.assertEqual(self.audio.named("pactl", "move-sink-input"), [["pactl", "move-sink-input", "100", EQ_NODE]])
+
+    def test_headset_change_rewrites_conf_and_asks_restart(self):
+        self.audio.sinks = [G535, EQ_NODE, ATMOS, SPEAKERS]  # the A50 X was written; now only a G535 is there
+        self.store.set_sound(replace(ss.DEFAULT, profiles=(SurroundProfile("Dolby Atmos", str(self.surround_wav)),)))
+        write_conf(self.store.sound(), path=self.conf)
+        state = self.refreshed(self.service())
+        self.assertEqual(conf_target(self.conf), G535)
+        self.assertTrue(state.needs_restart)
+        self.assertEqual(self.audio.named("systemctl"), [])
+
+    def test_no_rewrite_without_sound_settings(self):
+        self.audio.sinks = [G535, SPEAKERS]
+        self.refreshed(self.service())
+        self.assertFalse(self.conf.exists())
+
+    def test_no_rewrite_when_conf_already_plays_into_the_target(self):
+        svc = self.g535()
+        text = self.conf.read_text()
+        self.assertFalse(self.refreshed(svc).needs_restart)
+        self.assertEqual(self.conf.read_text(), text)
+
     # --- surround profiles -----------------------------------------------------------------------
 
     def test_adding_changing_and_removing_profiles_writes_the_conf(self):
@@ -584,7 +648,7 @@ class SoundServiceTest(unittest.TestCase):
         self.assertFalse(self.conf.exists())
 
     def test_a_broken_store_refuses_profile_changes_and_never_rewrites_the_conf(self):
-        write_conf(replace(ss.DEFAULT, profiles=(SurroundProfile("Dolby Atmos", str(self.surround_wav)),)), self.conf)
+        write_conf(replace(ss.DEFAULT, profiles=(SurroundProfile("Dolby Atmos", str(self.surround_wav)),)), path=self.conf)
         conf = self.conf.read_text()
         self.path.write_text("{bad")
         with self.assertRaises(ProfileStoreError):

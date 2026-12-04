@@ -12,7 +12,7 @@ from PyQt6.QtWidgets import (QButtonGroup, QGridLayout, QHBoxLayout, QLabel, QPu
 
 from tuxgear import theme
 from tuxgear.i18n import tr
-from tuxgear.sound_config import (EQ_NODE, FREQS, GAIN_RANGE, GAME_SINK, PREAMP_RANGE, PRESETS, STEP, node_name,
+from tuxgear.sound_config import (EQ_NODE, FREQS, GAIN_RANGE, PREAMP_RANGE, PRESETS, STEP, node_name,
                                   wav_problem)
 from tuxgear.widgets import OptionRow, control, option_button, tone, value_label, wheel_needs_focus, wrapping_label
 
@@ -40,7 +40,7 @@ def freq_text(hz: int) -> str:
 def outputs(state) -> tuple[tuple[str, str], ...]:
     """(sink, button text) of the Surround row: profiles whose WAV can run, then EQ only and Off."""
     profiles = tuple((node_name(p), p.name) for p in state.settings.profiles if wav_problem(p.wav) is None)
-    return (*profiles, (EQ_NODE, tr("EQ only")), (GAME_SINK, tr("Off")))
+    return (*profiles, (EQ_NODE, tr("EQ only")), (state.target.sink, tr("Off")))
 
 
 def _preset_texts() -> list[str]:

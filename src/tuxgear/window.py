@@ -9,7 +9,7 @@ from PyQt6.QtWidgets import (QAbstractSlider, QApplication, QDialog, QFrame, QHB
                              QVBoxLayout, QWidget)
 
 from tuxgear import __version__, theme
-from tuxgear.device_page import (HEADSET_SOURCES, DevicePage, device_key, display_names, mouse_controls, pair,
+from tuxgear.device_page import (DevicePage, device_key, display_names, mouse_controls, pair, sound_placeholder,
                                  status_text)
 from tuxgear.headset_service import HeadsetState
 from tuxgear.i18n import tr
@@ -121,6 +121,7 @@ class MainWindow(QMainWindow):
     def __init__(self, service: ScanService, mice, headsets, sound=None) -> None:
         super().__init__()
         self.service, self.mice, self.headsets, self.sound = service, mice, headsets, sound
+        self._sound_seen = (None, None)  # (target, outputs) the pages were last built for
         self._sound_state = None  # the last SoundState; the Sound section exists only while it says available
         self.quitting = False
         self._areas: list[QScrollArea] = []  # one per device page, in reading order; a rebuilt page keeps its area
@@ -302,13 +303,18 @@ class MainWindow(QMainWindow):
         self._sound_state = state
         if not state.available and self.surround_dialog is not None:
             self.surround_dialog.hide()  # its controls would act on an audio setup that is gone
-        audio = self._audio()
-        if any(p.audio != audio for p in self.device_pages() if p.reading.source in HEADSET_SOURCES):
+        sound = (self._target(), self._audio())
+        if sound != self._sound_seen:  # a new headset, or other outputs: pages come, go or are built again
+            self._sound_seen = sound
             self._show_pages()
 
     def _audio(self):
         s = self._sound_state
         return outputs(s) if s is not None and s.available else None
+
+    def _target(self):
+        s = self._sound_state
+        return s.target if s is not None and s.available else None
 
     def _note(self, kind: str, text: str) -> None:
         self._mouse_notes[kind] = text
@@ -331,12 +337,16 @@ class MainWindow(QMainWindow):
     def _show_pages(self) -> None:
         """A page per device (a reading, or a mouse without one). Values change in place, so a search never resets open details, focus or a dragged
         slider; a page whose controls change (see DevicePage) is built again in its old place."""
-        audio, left, plan = self._audio(), list(self._areas), []
+        audio, target, left, plan = self._audio(), self._target(), list(self._areas), []
         pairs = pair(self._readings, self._mouse_states)
+        owner = next((i for i, (r, _) in enumerate(pairs) if target and (r.vid, r.pid) == (target.vid, target.pid)), None)
+        if target and owner is None:  # a headset that is only an audio output gets its own page
+            pairs.append((sound_placeholder(target), None))
+            owner = len(pairs) - 1
         names = display_names([r.name for r, _ in pairs])
-        for (r, m), name in zip(pairs, names):
+        for i, ((r, m), name) in enumerate(zip(pairs, names)):
             r, h = replace(r, name=name), self._headset_for(r)
-            a = audio if r.source in HEADSET_SOURCES else None
+            a = audio if i == owner else None
             area = self._take(left, device_key(r, m), r.name)
             p = area.widget() if area is not None else None
             same = p is not None and (p.unit_id, p.controls, p.node, p.writable, p.audio) == (

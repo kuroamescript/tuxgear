@@ -27,7 +27,9 @@ from tests.test_headset_service import HC_REF, REF as BASE, FakeBase
 from tests.test_device_page import reading
 from tests.test_hidpp_mouse import REF, profile
 from tests.test_sound_config import wav
-from tests.test_sound_service import FakeAudio
+from tuxgear.device_page import status_text
+from tuxgear.sound_config import EQ_NODE
+from tests.test_sound_service import G535, SPEAKERS, FakeAudio
 
 NO_DEVICE = 'No Logitech device found. Connect a device or run "tuxgear probe".'
 
@@ -1278,6 +1280,47 @@ class WindowTest(unittest.TestCase):
 
     def section_texts(self, settings):
         return [l.text() for l in settings.findChildren(QLabel) if l.property("role") == "section"] if settings else []
+
+    def g535_window(self, readings):
+        """Only a G535 plugged in (sound available for it) with the given readings."""
+        store = make_store(self)
+        add_atmos(self, store)
+        self.audio = FakeAudio()
+        self.audio.sinks = [G535, EQ_NODE, SPEAKERS]
+        self.sound = sound_service(self, store, self.audio)
+        w = self.make(FakeMice(store), self.sound)
+        self.shown(w, readings)
+        refreshed(self.app, self.sound)
+        self.app.processEvents()
+        return w
+
+    def test_sound_section_on_page_with_target_ids(self):
+        w = self.g535_window([reading("G535 Gaming Headset", 70, pid=0x0A87, source="headsetcontrol"),
+                              reading("Other", 50, pid=0xC54D, source="hidpp")])
+        pages = {p.reading.name: p for p in w.device_pages()}
+        self.assertEqual(len(pages), 2)
+        self.assertEqual(self.section_texts(pages["G535 Gaming Headset"].settings)[:1], ["Sound"])
+        self.assertNotIn("Sound", self.section_texts(pages["Other"].settings))
+
+    def test_sound_page_for_headset_without_reading(self):
+        w = self.g535_window([])
+        (page,) = w.device_pages()
+        self.assertEqual((page.reading.name, page.kind, status_text(page.reading)), ("G535", "headset",
+                                                                                     "No battery reported"))
+        self.assertEqual(self.section_texts(page.settings), ["Sound"])
+
+    def test_sound_page_kept_on_rescan(self):
+        w = self.g535_window([])
+        page, area = w.device_pages()[0], w.pages.currentWidget()
+        refreshed(self.app, self.sound)
+        self.app.processEvents()
+        self.assertIs(w.device_pages()[0], page)
+        self.assertIs(w.pages.currentWidget(), area)
+        self.assertEqual(len(w.device_pages()), 1)
+
+    def test_a50x_sound_needs_no_placeholder_page(self):
+        w = self.audio_window()
+        self.assertEqual(len(w.device_pages()), 2)
 
     def test_sound_section_comes_first_on_the_a50x_page_while_sound_is_available(self):
         w = self.audio_window()

@@ -13,8 +13,8 @@ from unittest import mock
 from tuxgear import sound_config
 
 from tuxgear.sound_config import (
-    DEFAULT_EXCEPTIONS, EQ_NODE, FREQS, GAIN_RANGE, GAME_SINK, PREAMP_RANGE, PRESETS, SoundSettings,
-    SurroundProfile, live_params, node_name, render, wav_problem, write_conf,
+    A50X, DEFAULT_EXCEPTIONS, EQ_NODE, FREQS, GAIN_RANGE, GAME_SINK, PREAMP_RANGE, PRESETS, SoundSettings,
+    SurroundProfile, Target, conf_target, live_params, node_name, pick_target, render, wav_problem, write_conf,
 )
 
 # Facts of the surround filter graph, written down independently of the module.
@@ -265,13 +265,78 @@ class SoundConfigTest(unittest.TestCase):
     def test_write_conf_is_atomic(self):
         path = self.dir / "conf.d" / "61-tuxgear-sound.conf"
         s = self.settings()
-        write_conf(s, path)
+        write_conf(s, path=path)
         self.assertEqual(path.read_text(), render(s))
         before = path.read_text()
         with mock.patch("os.replace", side_effect=OSError("disk full")), self.assertRaises(OSError):
-            write_conf(self.settings(gains=PRESETS["Bass"][0]), path)
+            write_conf(self.settings(gains=PRESETS["Bass"][0]), path=path)
         self.assertEqual(path.read_text(), before)
         self.assertEqual(os.listdir(path.parent), [path.name])
+
+
+G535_SINK = "alsa_output.usb-Logitech_G535-00.analog-stereo"
+G535 = Target(G535_SINK, "G535", 0x046D, 0x0A87)
+
+
+def sink(name, vendor="0x046d", product="0x0a87", bus="usb", description="G535"):
+    return {"index": 1, "name": name, "properties": {
+        "device.vendor.id": vendor, "device.product.id": product, "device.bus": bus, "device.description": description}}
+
+
+class TargetTest(unittest.TestCase):
+    def test_pick_target_prefers_a50x_game_sink(self):
+        sinks = [sink(G535_SINK), sink(GAME_SINK, product="0x0b0b", description="A50 X"),
+                 sink("alsa_output.usb-Logitech_A50_X-00.stereo-chat", product="0x0b0b", description="A50 X")]
+        self.assertEqual(pick_target(sinks), A50X)
+
+    def test_pick_target_first_logitech_usb_sink_by_name(self):
+        sinks = [sink("alsa_output.usb-Logitech_Z-00.analog-stereo", description="Z"),
+                 sink("alsa_output.pci-0000_00_1f.3.analog-stereo", vendor="0x8086", bus="pci"),
+                 sink("bluez_output.AA", bus="bluetooth"), sink(G535_SINK)]
+        self.assertEqual(pick_target(sinks), G535)
+
+    def test_pick_target_label_falls_back_to_the_sink_name(self):
+        sinks = [{"name": G535_SINK, "properties": {"device.vendor.id": "0x046d", "device.product.id": "0x0a87",
+                                                     "device.bus": "usb"}}]
+        self.assertEqual(pick_target(sinks).label, G535_SINK)
+
+    def test_pick_target_none_without_logitech_usb_sink(self):
+        sinks = [sink("a", vendor="0x1234"), {"name": EQ_NODE, "properties": {}}, sink("b", product="zz"),
+                 sink("alsa_output.usb-Logitech_A50_X-00.stereo-chat", product="0x0b0b"), {"name": "c"},
+                 {"properties": None}, "odd"]
+        self.assertIsNone(pick_target(sinks))
+
+    @mock.patch.dict(os.environ, {"LC_ALL": "en_US.UTF-8"})
+    def test_render_plays_into_target(self):
+        text = render(SoundSettings(*PRESETS["Music"], "Music", (SurroundProfile("Dolby Atmos", self.wav()),), ()), G535)
+        self.assertEqual(text.count(f'target.object  = "{G535_SINK}"'), 2)
+        self.assertEqual(text.count("target.object"), 2)
+        self.assertIn('node.description = "G535 – Dolby Atmos"', text)
+        self.assertIn('node.description = "G535 – EQ only"', text)
+        self.assertNotIn("A50 X", text)
+
+    def wav(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = Path(tmp.name) / "a.wav"
+        path.write_bytes(wav())
+        return str(path)
+
+    def test_render_quotes_description(self):
+        text = render(SoundSettings(*PRESETS["Music"], "Music", (SurroundProfile("Atmos", self.wav()),), ()),
+                      Target(G535_SINK, 'G"535 }', 0x046D, 0x0A87))
+        self.assertEqual(text.count("libpipewire-module-filter-chain"), 2)
+        self.assertIn('node.description = "G\\"535 } – Atmos"', text)
+        self.assertNotIn('G"535', text)
+
+    def test_conf_target_reads_written_sink(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "x.conf"
+            self.assertIsNone(conf_target(path))
+            write_conf(SoundSettings(*PRESETS["Music"], "Music", (), ()), G535, path)
+            self.assertEqual(conf_target(path), G535_SINK)
+            path.write_text("context.modules = [ ]\n")
+            self.assertIsNone(conf_target(path))
 
 
 if __name__ == "__main__":
