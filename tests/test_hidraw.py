@@ -14,13 +14,13 @@ A50X_DESC = bytes.fromhex(
 )
 
 
-def make_sysfs(root: Path, desc: bytes = A50X_DESC) -> None:
+def make_sysfs(root: Path, desc: bytes = A50X_DESC, driver: str = "hid-generic") -> None:
     usb_if = root / "devices/usb1/1-1/1-1:1.3"
     hid = usb_if / "0003:046D:0B0B.0005"
     hid.mkdir(parents=True)
     (usb_if / "bInterfaceNumber").write_text("03\n")
     (hid / "uevent").write_text(
-        "DRIVER=hid-generic\nHID_ID=0003:0000046D:00000B0B\nHID_NAME=Logitech A50 X\n"
+        f"{'DRIVER=' + driver + chr(10) if driver else ''}HID_ID=0003:0000046D:00000B0B\nHID_NAME=Logitech A50 X\n"
     )
     (hid / "report_descriptor").write_bytes(desc)
     cls = root / "class/hidraw"
@@ -39,6 +39,16 @@ class DescriptorTest(unittest.TestCase):
 
 
 class ListTest(unittest.TestCase):
+    def test_list_hidraw_reads_bound_driver(self):
+        with tempfile.TemporaryDirectory() as d:
+            make_sysfs(Path(d), driver="logitech-djreceiver")
+            self.assertEqual(hidraw.list_hidraw(Path(d))[0].driver, "logitech-djreceiver")
+
+    def test_list_hidraw_driver_empty_without_line(self):
+        with tempfile.TemporaryDirectory() as d:
+            make_sysfs(Path(d), driver="")
+            self.assertEqual(hidraw.list_hidraw(Path(d))[0].driver, "")
+
     def test_list_hidraw_reads_ids(self):
         with tempfile.TemporaryDirectory() as d:
             make_sysfs(Path(d))

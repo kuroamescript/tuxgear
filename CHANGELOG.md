@@ -6,7 +6,11 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Security
+- The udev rule now covers every Logitech USB and Bluetooth device, not only the listed receivers and headset, so any new Logitech device can be read and set up without changing the rule again. This includes the keyboard and mouse input of Logitech devices. After an update, install the rule again (see README, "udev rule").
+
 ### Changed
+- Receivers are recognised by their kernel driver, so a receiver model that is not in the list yet is searched for mice too.
 - Window: the sidebar now lists your devices with their battery, and each device has its own page. The Overview, Audio and Profiles pages are gone. "Search again" and "Settings" sit at the bottom of the sidebar; "Search again" replaces "Refresh".
 - A mouse page has a profile row, "Sensitivity (DPI)" and "Buttons". The profile menu ("⋯") has "New profile" and the submenus "Rename", "Duplicate" and "Delete", each listing your saved profiles.
 - A headset page has "Sound", "Microphone" and "Lighting". Surround profiles, exceptions and the audio restart moved into a window that "Set up surround" opens.

@@ -18,10 +18,11 @@ A50X = "usb1/1-2/1-2:1.3/0003:046D:0B0B.0005"
 
 
 def add_hidraw(root: Path, n: int, hid_rel: str, vid: int, pid: int, name: str,
-               report_ids=(), usage_page: int | None = None) -> None:
+               report_ids=(), usage_page: int | None = None, driver: str = "") -> None:
     hid = root / "devices" / hid_rel
     hid.mkdir(parents=True, exist_ok=True)
-    (hid / "uevent").write_text(f"HID_ID=0003:{vid:08X}:{pid:08X}\nHID_NAME={name}\n")
+    drv = f"DRIVER={driver}\n" if driver else ""
+    (hid / "uevent").write_text(f"{drv}HID_ID=0003:{vid:08X}:{pid:08X}\nHID_NAME={name}\n")
     desc = bytes([0x06]) + usage_page.to_bytes(2, "little") if usage_page else b""
     desc += b"".join(bytes([0x85, r]) for r in report_ids)
     (hid / "report_descriptor").write_bytes(desc)
@@ -185,8 +186,22 @@ class CoreScanTest(unittest.TestCase):
         self.assertEqual(self.scan(transport=recorder(), drivers=(fake_driver("f", 0x0001, read),)), [])
 
     def test_no_permission_outside_udev_scope_is_dropped(self):
-        add_hidraw(self.root, 0, "usb1/1-3/0003:046D:C08B.0001", 0x046D, 0xC08B, "Wired mouse", (0x11,))
+        add_hidraw(self.root, 0, "usb1/1-3/0003:1B1C:C08B.0001", 0x1B1C, 0xC08B, "Other mouse", (0x11,))
         self.assertEqual(self.scan(transport=raising(PermissionError(errno.EACCES, "denied"))), [])
+
+    def test_no_permission_on_other_vendor_stays_hidden(self):
+        add_hidraw(self.root, 0, "usb1/1-3/0003:1B1C:0001.0001", 0x1B1C, 0x0001, "Other", (0x11,))
+        self.assertEqual(self.scan(transport=raising(PermissionError(errno.EACCES, "denied"))), [])
+
+    def test_no_permission_on_unlisted_logitech_usb_node_is_shown(self):
+        add_hidraw(self.root, 0, "usb1/1-3/0003:046D:C08B.0001", 0x046D, 0xC08B, "Wired mouse", (0x11,))
+        r = self.scan(transport=raising(PermissionError(errno.EACCES, "denied")))
+        self.assertEqual([x.status for x in r], ["no_permission"])
+
+    def test_no_permission_on_bluetooth_logitech_node_is_shown(self):
+        add_hidraw(self.root, 0, "virtual/misc/uhid/0005:046D:B023.0001", 0x046D, 0xB023, "BT mouse", (0x11,))
+        r = self.scan(transport=raising(PermissionError(errno.EACCES, "denied")))
+        self.assertEqual([x.status for x in r], ["no_permission"])
 
     def test_no_permission_inside_udev_scope_is_shown(self):
         add_receiver_and_mouse(self.root)  # child of a listed receiver
@@ -241,7 +256,7 @@ class CoreScanTest(unittest.TestCase):
 
     def test_no_retry_for_other_devices_or_outside_udev_scope(self):
         self.retry_delay(5)  # a retry would show as a long scan
-        add_hidraw(self.root, 0, "usb1/1-3/0003:046D:C08B.0001", 0x046D, 0xC08B, "Wired mouse", (0x11,))
+        add_hidraw(self.root, 0, "usb1/1-3/0003:1B1C:C08B.0001", 0x1B1C, 0xC08B, "Other mouse", (0x11,))
         add_a50x(self.root, 1)
         reply = bytes.fromhex("020c0600060c5e5f00") + bytes(55)
 

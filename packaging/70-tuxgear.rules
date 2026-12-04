@@ -1,12 +1,8 @@
-# TuxGear: give the logged-in user read and write access (needed to send the battery query)
-# to the hidraw nodes of the listed Logitech USB devices.
-# ATTRS matches the USB parent device, so this covers EVERY hidraw interface of a listed receiver
-# and of every device paired to it, including the keyboard and mouse input interfaces. Any process
-# of the logged-in user can then read raw input (for example keystrokes from a wireless keyboard)
-# and send HID++ or vendor commands, including commands that change device settings.
-KERNEL=="hidraw*", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="0b0b", TAG+="uaccess"
-KERNEL=="hidraw*", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c52b", TAG+="uaccess"
-KERNEL=="hidraw*", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c539", TAG+="uaccess"
-KERNEL=="hidraw*", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c53a", TAG+="uaccess"
-KERNEL=="hidraw*", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c548", TAG+="uaccess"
-KERNEL=="hidraw*", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c54d", TAG+="uaccess"
+# TuxGear: give the logged-in user read and write access (needed to send the battery query, the mouse
+# settings and the headset settings) to the hidraw nodes of EVERY Logitech USB and Bluetooth device.
+# That covers every hidraw interface of a device and of everything paired to a receiver, including the
+# input interfaces of keyboards and mice. Any process of the logged-in user can then read raw input (for
+# example keystrokes from a Logitech keyboard) and send HID++ or vendor commands, including commands
+# that change device settings.
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", TAG+="uaccess"
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", KERNELS=="0005:046D:*", TAG+="uaccess"

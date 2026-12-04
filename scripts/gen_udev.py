@@ -1,31 +1,26 @@
 #!/usr/bin/env python3
-"""Generate packaging/70-tuxgear.rules from the built-in drivers' USB IDs."""
+"""Generate packaging/70-tuxgear.rules."""
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "src"))
-
-from tuxgear.drivers import DRIVERS  # noqa: E402
-
 OUTPUT = ROOT / "packaging" / "70-tuxgear.rules"
 HEADER = (
-    "# TuxGear: give the logged-in user read and write access (needed to send the battery query)\n"
-    "# to the hidraw nodes of the listed Logitech USB devices.\n"
-    "# ATTRS matches the USB parent device, so this covers EVERY hidraw interface of a listed receiver\n"
-    "# and of every device paired to it, including the keyboard and mouse input interfaces. Any process\n"
-    "# of the logged-in user can then read raw input (for example keystrokes from a wireless keyboard)\n"
-    "# and send HID++ or vendor commands, including commands that change device settings.\n"
+    "# TuxGear: give the logged-in user read and write access (needed to send the battery query, the mouse\n"
+    "# settings and the headset settings) to the hidraw nodes of EVERY Logitech USB and Bluetooth device.\n"
+    "# That covers every hidraw interface of a device and of everything paired to a receiver, including the\n"
+    "# input interfaces of keyboards and mice. Any process of the logged-in user can then read raw input (for\n"
+    "# example keystrokes from a Logitech keyboard) and send HID++ or vendor commands, including commands\n"
+    "# that change device settings.\n"
+)
+RULES = (
+    'KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", TAG+="uaccess"',
+    'KERNEL=="hidraw*", SUBSYSTEM=="hidraw", KERNELS=="0005:046D:*", TAG+="uaccess"',
 )
 
 
-def render(drivers=DRIVERS) -> str:
-    pairs = sorted({pair for d in drivers for pair in d.usb_ids})
-    lines = (
-        f'KERNEL=="hidraw*", ATTRS{{idVendor}}=="{vid:04x}", ATTRS{{idProduct}}=="{pid:04x}", TAG+="uaccess"'
-        for vid, pid in pairs
-    )
-    return HEADER + "\n".join(lines) + "\n"
+def render() -> str:
+    return HEADER + "\n".join(RULES) + "\n"
 
 
 def main() -> int:

@@ -20,6 +20,7 @@ class HidrawInfo:
     report_ids: frozenset[int]
     interface: int | None
     hid_path: str
+    driver: str = ""  # kernel driver bound to the HID device, e.g. "logitech-djreceiver"
 
 
 def parse_descriptor(data: bytes) -> tuple[int | None, frozenset[int]]:
@@ -83,6 +84,7 @@ def list_hidraw(sysfs: Path = Path("/sys")) -> list[HidrawInfo]:
                 report_ids=report_ids,
                 interface=interface,
                 hid_path=str(hid_dir),
+                driver=props.get("DRIVER", ""),
             )
         )
     return result

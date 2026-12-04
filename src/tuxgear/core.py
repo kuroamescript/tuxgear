@@ -64,10 +64,10 @@ def _just_added(node: str) -> bool:
         return False
 
 
-def _in_udev_scope(driver: Driver, info: HidrawInfo) -> bool:
-    # The shipped udev rule matches the USB parent, so this also covers a receiver's paired-device nodes.
-    path = info.hid_path.upper()
-    return any(f"0003:{vid:04X}:{pid:04X}." in path for vid, pid in driver.usb_ids)
+def _in_udev_scope(info: HidrawInfo) -> bool:
+    # The shipped udev rule covers Logitech USB devices (by USB parent, so a receiver's paired-device nodes too)
+    # and Logitech Bluetooth HID devices.
+    return any(part.startswith(("0003:046D:", "0005:046D:")) for part in info.hid_path.upper().split("/"))
 
 
 def scan(*, experimental: bool = False, sysfs: Path = Path("/sys"), transport=transact,
@@ -106,13 +106,13 @@ def scan(*, experimental: bool = False, sysfs: Path = Path("/sys"), transport=tr
     if jobs:
         results = _read_all(jobs, transport, timeout)
         retry = [i for i, ((d, info), (status, _)) in enumerate(zip(jobs, results))
-                 if status == "no_permission" and _in_udev_scope(d, info) and _just_added(info.node)]
+                 if status == "no_permission" and _in_udev_scope(info) and _just_added(info.node)]
         if retry:  # one more round at most, so a scan takes at most 2 * timeout + RETRY_DELAY
             time.sleep(RETRY_DELAY)
             for i, result in zip(retry, _read_all([jobs[i] for i in retry], transport, timeout)):
                 results[i] = result
         for (d, info), (status, battery) in zip(jobs, results):
-            if status == "no_battery" or (status == "no_permission" and not _in_udev_scope(d, info)):
+            if status == "no_battery" or (status == "no_permission" and not _in_udev_scope(info)):
                 continue  # nothing to show, or a node the shipped udev rule cannot open anyway
             readings.append(Reading(info.name, info.vid, info.pid, d.tier, d.id, status, battery))
 

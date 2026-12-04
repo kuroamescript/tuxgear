@@ -97,7 +97,9 @@ sudo udevadm control --reload
 sudo udevadm trigger --subsystem-match=hidraw
 ```
 
-To remove it, delete `/etc/udev/rules.d/70-tuxgear.rules` and run the two `udevadm` commands again. Access that was already granted stays until you replug the device or log in again, also after uninstalling. Read [SECURITY.md](SECURITY.md) first: the rule also grants access to the keyboard and mouse input of devices paired to a listed receiver.
+To remove it, delete `/etc/udev/rules.d/70-tuxgear.rules` and run the two `udevadm` commands again. Access that was already granted stays until you replug the device or log in again, also after uninstalling. Read [SECURITY.md](SECURITY.md) first: the rule covers every Logitech USB and Bluetooth device, including the keyboard and mouse input of devices paired to a receiver.
+
+After an update, install the rule again with the same commands: the rule now covers every Logitech USB and Bluetooth device, not only the listed receivers.
 
 ## Supported devices
 
@@ -124,7 +126,7 @@ Is your device missing or shows a wrong value? Run `tuxgear probe` and paste its
 - A hung device can delay process exit by a few seconds.
 - The tray needs a StatusNotifier host (GNOME needs the AppIndicator extension).
 - Without a system tray there is no Quit entry, so the window quits when it is closed.
-- Where hidraw nodes are not readable by the logged-in user, the status is "no permission"; the [udev rule](#udev-rule) fixes that. Devices the rule does not cover are not shown in that case.
+- Where hidraw nodes are not readable by the logged-in user, the status is "no permission"; the [udev rule](#udev-rule) fixes that. Devices the rule does not cover (other vendors) are not shown in that case.
 - Devices that are switched off or out of range show "no response".
 - Mouse settings only work on Logitech HID++ mice. The report rate is shown but not changed, because the tested mouse accepted the command without changing the rate. Lift-off offers medium and high only.
 - A mouse shows up only when TuxGear finds its battery, and its settings show only when the battery is listed under the mouse's own name. Two mice with the same name both show the settings of the first one.

@@ -11,17 +11,11 @@ _spec.loader.exec_module(gen_udev)
 
 
 class UdevTests(unittest.TestCase):
-    def test_render_contains_a50x_line(self):
-        self.assertIn(
-            'KERNEL=="hidraw*", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="0b0b", TAG+="uaccess"',
-            gen_udev.render().splitlines(),
-        )
-
-    def test_render_unique_and_sorted(self):
+    def test_rule_lines(self):
         rules = [l for l in gen_udev.render().splitlines() if l and not l.startswith("#")]
-        self.assertEqual(rules, sorted(set(rules)))
-        pairs = {pair for d in DRIVERS for pair in d.usb_ids}
-        self.assertEqual(len(rules), len(pairs))
+        self.assertEqual(rules, [
+            'KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", TAG+="uaccess"',
+            'KERNEL=="hidraw*", SUBSYSTEM=="hidraw", KERNELS=="0005:046D:*", TAG+="uaccess"'])
 
     def test_committed_rules_up_to_date(self):
         committed = (ROOT / "packaging" / "70-tuxgear.rules").read_text()

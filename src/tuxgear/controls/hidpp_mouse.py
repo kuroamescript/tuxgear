@@ -11,7 +11,7 @@ import threading
 from dataclasses import dataclass
 from pathlib import Path
 
-from tuxgear.drivers.hidpp import DRIVER, LONG, SHORT, VID, build_request, matcher
+from tuxgear.drivers.hidpp import LONG, SHORT, VID, build_request, is_receiver, matcher
 from tuxgear.hidraw import list_hidraw, transact
 from tuxgear.i18n import tr
 from tuxgear.profiles import Analog, Profile
@@ -328,15 +328,14 @@ def _probe(transport, node: str, dev: int) -> MouseRef | None:
 def find_mice(sysfs: Path = Path("/sys"), transport=transact) -> list[MouseRef]:
     """Mice with HID++ DPI support. A slot that fails (broken pipe, I/O error) is skipped, a node that is gone
     too; PermissionError is raised only when no node could be used at all."""
-    receivers = set(DRIVER.usb_ids)
     # Receiver slots first: connect events arrive on the receiver node, and a paired mouse's own
     # hid-logitech-dj node can refuse writes (EPIPE) while the slot still answers.
     infos = sorted((i for i in list_hidraw(sysfs) if i.vid == VID and LONG in i.report_ids),
-                   key=lambda i: (i.vid, i.pid) not in receivers)
+                   key=lambda i: not is_receiver(i))
     mice: dict[tuple[str, str], MouseRef] = {}
     denied, usable = None, False
     for info in infos:
-        for dev in range(1, 7) if (info.vid, info.pid) in receivers else (0xFF,):
+        for dev in range(1, 7) if is_receiver(info) else (0xFF,):
             try:
                 ref = _probe(transport, info.node, dev)
             except PermissionError as e:

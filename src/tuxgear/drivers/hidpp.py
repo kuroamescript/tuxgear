@@ -118,11 +118,19 @@ def _read(info: HidrawInfo, transport: Callable = transact) -> Battery | None:
     return None
 
 
+RECEIVERS = frozenset((VID, pid) for pid in (0xC52B, 0xC548, 0xC54D, 0xC539, 0xC53A))
+
+
+def is_receiver(info: HidrawInfo) -> bool:
+    # The bound driver also recognises receiver models that are not in the list yet.
+    return info.driver == "logitech-djreceiver" or (info.vid, info.pid) in RECEIVERS
+
+
 DRIVER = Driver(
     id="hidpp",
     tier=Tier.DOCUMENTED,
     experimental=False,
-    usb_ids=tuple((VID, pid) for pid in (0xC52B, 0xC548, 0xC54D, 0xC539, 0xC53A)),
+    usb_ids=tuple(sorted(RECEIVERS)),
     matches=lambda info: info.vid == VID and LONG in info.report_ids,
     read=_read,
 )

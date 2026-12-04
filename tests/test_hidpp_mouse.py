@@ -479,6 +479,18 @@ class FindMiceTest(unittest.TestCase):
         self.assertTrue(any(r[2] == 0 and r[4:6] == b"\x22\x02" for r in keyboard.sent))
         self.assertEqual({p for p in slot1.pairs() + child.pairs()} - READ_ALLOWED, set())
 
+    def test_find_mice_probes_slots_of_unknown_receiver(self):
+        add_hidraw(self.root, 1, "usb1/1-1/1-1:1.2/0003:046D:C5FF.0009", 0x046D, 0xC5FF, "Future Receiver",
+                   (0x10, 0x11), driver="logitech-djreceiver")
+        seen_devs = set()
+
+        def transport(node, request, match, timeout=1.0):
+            seen_devs.add(request[1])
+            return None
+
+        hm.find_mice(self.root, transport)
+        self.assertEqual(sorted(seen_devs), [1, 2, 3, 4, 5, 6])
+
     def real_layout(self, child):
         # as on a real PC: the mouse's dj child node sorts before the receiver ("hidraw12" < "hidraw8")
         add_hidraw(self.root, 8, RECEIVER, 0x046D, 0xC54D, "Logitech USB Receiver", (0x10, 0x11))
