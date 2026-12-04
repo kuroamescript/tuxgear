@@ -25,6 +25,8 @@ def status_label(status: str) -> str:
         return tr("no permission")
     if status == "disabled":
         return tr("disabled")
+    if status == "no_battery":
+        return tr("No battery reported")
     if status == "ok":
         return tr("OK")
     return status

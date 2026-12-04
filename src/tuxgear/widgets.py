@@ -1,4 +1,6 @@
 """Small widget helpers shared by the window, its pages and the device tabs."""
+import html
+
 from PyQt6.QtCore import QEvent, QObject, QSize, Qt
 from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import QFormLayout, QGridLayout, QLabel, QPushButton, QWidget
@@ -6,6 +8,11 @@ from PyQt6.QtWidgets import QFormLayout, QGridLayout, QLabel, QPushButton, QWidg
 from tuxgear.theme import CONTROL_PAD_X
 
 OPTION_SPACING = 6
+
+
+def plain_tip(text: str) -> str:
+    """A tooltip shows text that looks like markup as rich text; escaped, a device name appears literally."""
+    return html.escape(text) if Qt.mightBeRichText(text) else text
 
 
 def wrapping_label(text: str = "") -> QLabel:

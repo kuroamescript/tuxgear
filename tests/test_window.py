@@ -122,6 +122,7 @@ class WindowTest(unittest.TestCase):
             w, mice = self.mouse_window()
             self.assertEqual(self.entries(w), [("A50 X", "82 %"), (REF.name, "98 %")])
             self.assertEqual(icons[-2:], ["audio-headset", "input-mouse"])
+            mice.mice.emit([])  # the mouse is gone, so only the two readings are listed
             asked = len(icons)
             w.show_readings([reading("Keyboard", None, status="no_response"), reading("Mouse", 15, pid=2)])
             self.assertEqual(len(icons), asked)  # an unknown kind gets no icon rather than a wrong one
@@ -399,9 +400,8 @@ class WindowTest(unittest.TestCase):
         w, mice = self.with_mouse()
         two = [reading(REF.name, 50, pid=0xC54D, source="hidpp"), reading(REF.name, 60, pid=0xC54D, source="hidpp")]
         self.shown(w, two)
-        # two mice of one model: matched by the name shortcut, both pages get the first mouse
         mice.mice.emit([state(), state(ref=replace(REF, unit_id="other", dev=2))])
-        self.assertEqual(self.entries(w), [(REF.name, "50 %"), (REF.name, "60 %")])
+        self.assertEqual(self.entries(w), [(REF.name, "50 %"), (f"{REF.name} (2)", "60 %")])
         first, second = w.device_pages()
         self.assertIs(self.select(w, 1), second)
         w.show_readings(two)  # a rescan keeps both pages and the selection
@@ -694,6 +694,44 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(self.entry(w, 0).percent.text(), "33 %")
 
     # --- sidebar, device pages, mouse settings --------------------------------------------------
+
+    def test_mouse_without_reading_gets_own_page(self):
+        w, mice = self.with_mouse()
+        self.shown(w, [])
+        mice.mice.emit([state()])
+        self.assertEqual(self.entries(w), [(REF.name, "–")])
+        self.assertEqual(w.nav.item(0).data(Qt.ItemDataRole.AccessibleTextRole), f"{REF.name}, No battery reported")
+        self.assertEqual(w.current_page().kind, "mouse")
+
+    def test_two_mice_same_name_two_pages(self):
+        w, mice = self.with_mouse()
+        other = replace(REF, unit_id="11223344")
+        self.shown(w, [])
+        mice.mice.emit([state(), state(ref=other)])
+        self.assertEqual([t for t, _ in self.entries(w)], [REF.name, f"{REF.name} (2)"])
+        pages = w.device_pages()
+        self.select(w, 1)
+        w.show_readings([])
+        self.assertEqual(w.device_pages(), pages)
+        self.assertIs(w.current_page(), pages[1])
+
+    def test_mouse_matched_by_unit_id_not_name(self):
+        w, mice = self.with_mouse()
+        r = replace(reading("PRO X2 SUPERSTRIKE", 80, source="hidpp"), unit_id=REF.unit_id)
+        self.shown(w, [r])
+        mice.mice.emit([state(ref=replace(REF, name="Logitech X2 SUPERSTRIKE"))])
+        pages = w.device_pages()
+        self.assertEqual(len(pages), 1)
+        self.assertEqual((pages[0].kind, pages[0].key), ("mouse", REF.unit_id))
+        self.assertEqual(self.entries(w), [("PRO X2 SUPERSTRIKE", "80 %")])
+
+    def test_device_name_markup_shown_literally(self):
+        w = self.make()
+        self.shown(w, [reading("<b>G&amp;</b>", 50)])
+        self.assertEqual(self.entry(w, 0).name.textFormat(), Qt.TextFormat.PlainText)
+        self.assertEqual(self.entry(w, 0).name.text(), "<b>G&amp;</b>")
+        self.assertEqual(w.current_page().header.name.textFormat(), Qt.TextFormat.PlainText)
+        self.assertEqual(w.current_page().header.name.text(), "<b>G&amp;</b>")
 
     def mouse_window(self, store_profiles=(), active=None, width=1100, height=600):
         w, mice = self.with_mouse()

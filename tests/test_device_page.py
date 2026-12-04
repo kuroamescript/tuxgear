@@ -92,6 +92,32 @@ class DevicePageTest(unittest.TestCase):
             ("Prüfstufe Einstellungen", "verifiziert"), ("Abtastrate", "1000 Hz")])
         self.assertEqual(device_page.detail_rows(r, untested)[3], ("Prüfstufe Einstellungen", "ungetestet"))
 
+    def test_pair_by_unit_id_then_name_then_placeholder(self):
+        x2 = replace(mouse_reading(), name="PRO X2 SUPERSTRIKE", unit_id=REF.unit_id)
+        x2_mouse = state(ref=replace(REF, name="Logitech X2 SUPERSTRIKE"))
+        g305 = reading("G305", 50)
+        g305_mouse = state(ref=replace(REF, name="G305", unit_id="11223344"))
+        g502_mouse = state(ref=replace(REF, name="G502 HERO", unit_id="0BADCAFE", model="C08B"))
+        pairs = device_page.pair([x2, g305], [g502_mouse, g305_mouse, x2_mouse])
+        self.assertEqual([(r.name, m and m.ref.unit_id) for r, m in pairs],
+                         [("G305", "11223344"), ("G502 HERO", "0BADCAFE"), ("PRO X2 SUPERSTRIKE", REF.unit_id)])
+        p = pairs[1][0]
+        self.assertEqual((p.vid, p.pid, p.tier, p.source, p.status, p.battery, p.unit_id),
+                         (0x046D, 0xC08B, Tier.DOCUMENTED, "hidpp", "no_battery", None, "0BADCAFE"))
+        self.assertEqual(device_page.device_key(p, g502_mouse), "0BADCAFE")
+        self.assertEqual(device_page.device_key(replace(g305, unit_id="1"), None), "1")
+
+    def test_display_names_number_repeats(self):
+        self.assertEqual(device_page.display_names(["G502 HERO", "G502 HERO", "MX"]),
+                         ["G502 HERO", "G502 HERO (2)", "MX"])
+
+    def test_no_battery_page_has_no_hint(self):
+        mouse = state()
+        page = self.page(device_page.placeholder(mouse), mouse)
+        self.assertEqual(page.header.status.text(), "No battery reported")
+        self.assertEqual(device_page.status_hint(page.reading), "")
+        i18n.STRINGS["No battery reported"]  # has its German text
+
     def test_status_hint_for_each_status(self):
         def hint(status):
             return device_page.status_hint(reading(percent=None, status=status))

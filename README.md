@@ -130,7 +130,6 @@ Is your device missing or shows a wrong value? Run `tuxgear probe` and paste its
 - Where hidraw nodes are not readable by the logged-in user, the status is "no permission"; the [udev rule](#udev-rule) fixes that. Devices the rule does not cover (other vendors) are not shown in that case.
 - Devices that are switched off or out of range show "no response".
 - Mouse settings only work on Logitech HID++ mice. The report rate is shown but not changed, because the tested mouse accepted the command without changing the rate. Lift-off offers medium and high only.
-- A mouse shows up only when TuxGear finds its battery, and its settings show only when the battery is listed under the mouse's own name. Two mice with the same name both show the settings of the first one.
 - Headset settings cannot be read back from the base station, so the window may differ from the real value if you changed it elsewhere.
 - Mouse settings are lost when the mouse is switched off. TuxGear applies them again on the next connect, but only while it is running, "Load the saved profile when the mouse connects" is on, a saved profile is active, and the mouse is verified or "Allow changes on untested devices" is on.
 - Sound works only on the A50 X Game channel, with PipeWire. Without `pw-cli`, `pw-dump`, `pactl` or `systemctl` the Sound section is hidden.

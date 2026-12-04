@@ -9,7 +9,8 @@ from PyQt6.QtWidgets import (QAbstractSlider, QApplication, QDialog, QFrame, QHB
                              QVBoxLayout, QWidget)
 
 from tuxgear import __version__, theme
-from tuxgear.device_page import HEADSET_SOURCES, DevicePage, device_key, mouse_controls, status_text
+from tuxgear.device_page import (HEADSET_SOURCES, DevicePage, device_key, display_names, mouse_controls, pair,
+                                 status_text)
 from tuxgear.headset_service import HeadsetState
 from tuxgear.i18n import tr
 from tuxgear.model import Battery, Reading
@@ -19,7 +20,7 @@ from tuxgear.service import ScanService
 from tuxgear.sound_page import SoundPage
 from tuxgear.sound_tab import outputs
 from tuxgear.tray import battery_text
-from tuxgear.widgets import control, focus_stops, theme_icon, tone, wrapping_label
+from tuxgear.widgets import control, focus_stops, plain_tip, theme_icon, tone, wrapping_label
 
 LOADING, EMPTY, ERROR, SETTINGS = range(4)  # the fixed pages of the stack; a scroll area per device follows
 # The sidebar, the main area's padding and one page.
@@ -82,7 +83,7 @@ class DeviceEntry(QWidget):
     def __init__(self, kind: str, name: str, battery: Battery | None) -> None:
         super().__init__()
         self._name = name
-        self.setToolTip(name)
+        self.setToolTip(plain_tip(name))
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)  # the list puts it inside the item's margin, border and padding
         row.setSpacing(0)
@@ -91,6 +92,7 @@ class DeviceEntry(QWidget):
         if kind in KIND_ICONS:
             self.icon.setPixmap(theme_icon(KIND_ICONS[kind]).pixmap(ICON_PX, ICON_PX))
         self.name = QLabel(name)
+        self.name.setTextFormat(Qt.TextFormat.PlainText)  # a name from firmware may hold markup
         self.name.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)  # elides, never widens
         self.percent = QLabel("–" if battery is None else battery_text(replace(battery, charging=False)))
         if battery is not None and battery.percent <= theme.LOW_BATTERY:
@@ -314,12 +316,6 @@ class MainWindow(QMainWindow):
         self.mouse_error.setText("\n".join(lines))
         self.mouse_error.setVisible(bool(lines))
 
-    def _mouse_for(self, reading: Reading) -> MouseState | None:
-        # shortcut: matched by name, so two identical mice show the first one's controls, and a mouse whose name
-        # matches no reading (no battery found, or another name there) gets no page; upgrade when a Reading
-        # carries the unit id.
-        return next((m for m in self._mouse_states if m.ref.name == reading.name), None)
-
     def _headset_for(self, reading: Reading) -> HeadsetState | None:
         # shortcut: one base per user, so the A50 X reading gets the first base found; upgrade when a Reading
         # carries its hidraw node.
@@ -332,11 +328,13 @@ class MainWindow(QMainWindow):
         self._show_pages()
 
     def _show_pages(self) -> None:
-        """A page per reading. Values change in place, so a search never resets open details, focus or a dragged
+        """A page per device (a reading, or a mouse without one). Values change in place, so a search never resets open details, focus or a dragged
         slider; a page whose controls change (see DevicePage) is built again in its old place."""
         audio, left, plan = self._audio(), list(self._areas), []
-        for r in self._readings:
-            m, h = self._mouse_for(r), self._headset_for(r)
+        pairs = pair(self._readings, self._mouse_states)
+        names = display_names([r.name for r, _ in pairs])
+        for (r, m), name in zip(pairs, names):
+            r, h = replace(r, name=name), self._headset_for(r)
             a = audio if r.source in HEADSET_SOURCES else None
             area = self._take(left, device_key(r, m), r.name)
             p = area.widget() if area is not None else None

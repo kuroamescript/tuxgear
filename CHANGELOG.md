@@ -7,6 +7,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 ## [Unreleased]
 
 ### Added
+- Every device gets exactly one page. A mouse without a battery reading (for example on a cable) gets its own page and says "No battery reported". Two mice with the same name get two pages, the second named "(2)". A device that is reachable two ways, such as through the receiver and by cable, shows once.
 - DPI settings for older Logitech mice (HID++ 0x2201) and for mice without onboard profiles. Such a mouse gets its saved profile when TuxGear starts or finds it again, and "Mouse profile" sets its default DPI.
 
 ### Security

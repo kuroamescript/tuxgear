@@ -10,13 +10,13 @@ from tuxgear.controls.hidpp_mouse import LOD_CHOICES, VERIFIED_MICE
 from tuxgear.headset_service import HeadsetState
 from tuxgear.headset_tabs import build_headset_settings
 from tuxgear.i18n import tr
-from tuxgear.model import Reading
+from tuxgear.model import Reading, Tier
 from tuxgear.mouse_service import MouseState
 from tuxgear.mouse_tabs import build_mouse_settings
 from tuxgear.pages import ProfileRow, action_button
 from tuxgear.sound_tab import outputs
 from tuxgear.tray import status_label, tier_label, battery_text
-from tuxgear.widgets import control, focus_stops, new_form, tone, wrapping_label
+from tuxgear.widgets import control, focus_stops, new_form, plain_tip, tone, wrapping_label
 
 STATUS_COLOURS = {"ok": theme.OK, "no_response": theme.WARN, "no_permission": theme.ERROR, "disabled": theme.DISABLED}
 
@@ -66,7 +66,45 @@ def device_kind(reading: Reading, mouse: MouseState | None) -> str:
 
 
 def device_key(reading: Reading, mouse: MouseState | None) -> str:
-    return mouse.ref.unit_id if mouse is not None else reading.name
+    return mouse.ref.unit_id if mouse is not None else reading.unit_id or reading.name
+
+
+def placeholder(mouse: MouseState) -> Reading:
+    """The reading of a mouse that has no battery reading (wired, or not found by the kernel)."""
+    try:
+        pid = int(mouse.ref.model, 16)
+    except ValueError:
+        pid = 0
+    return Reading(mouse.ref.name, 0x046D, pid, Tier.DOCUMENTED, "hidpp", "no_battery", None, mouse.ref.unit_id)
+
+
+def pair(readings: list[Reading], mice: list[MouseState]) -> list[tuple[Reading, MouseState | None]]:
+    """Each reading with its mouse: by unit id first, then a reading without unit id by name; a mouse left over gets
+    a placeholder reading. Sorted by name, then unit id, so the order is the same on every scan."""
+    free, out = list(mice), []
+    for r in readings:
+        m = next((m for m in free if r.unit_id and m.ref.unit_id == r.unit_id), None)
+        if m is not None:
+            free.remove(m)
+        out.append([r, m])
+    for pr in out:
+        if pr[1] is None and not pr[0].unit_id:
+            pr[1] = next((m for m in free if m.ref.name == pr[0].name), None)
+            if pr[1] is not None:
+                free.remove(pr[1])
+    out += [[placeholder(m), m] for m in free]
+    out.sort(key=lambda pr: (pr[0].name, (pr[1].ref.unit_id if pr[1] else pr[0].unit_id) or ""))
+    return [tuple(pr) for pr in out]
+
+
+def display_names(names: list[str]) -> list[str]:
+    """Equal names get a number from the second on, so the sidebar tells them apart."""
+    seen: dict[str, int] = {}
+    out = []
+    for n in names:
+        seen[n] = seen.get(n, 0) + 1
+        out.append(n if seen[n] == 1 else f"{n} ({seen[n]})")
+    return out
 
 
 def untested(reading: Reading, mouse: MouseState | None) -> bool:
@@ -80,7 +118,7 @@ class DeviceHeader(QFrame):
         super().__init__()
         self.setObjectName("card")
         self.reading = reading
-        self.setToolTip(reading.name)
+        self.setToolTip(plain_tip(reading.name))
         self.setAccessibleName(reading.name)  # the visible name may be elided
         top = QHBoxLayout(self)
         top.setContentsMargins(20, 20, 20, 20)
@@ -92,6 +130,7 @@ class DeviceHeader(QFrame):
         info.setSpacing(6)
         self.name = QLabel(reading.name)
         self.name.setObjectName("deviceName")
+        self.name.setTextFormat(Qt.TextFormat.PlainText)  # a name from firmware may hold markup
         self.name.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)  # elides, never widens
         info.addWidget(self.name)
         status = QHBoxLayout()

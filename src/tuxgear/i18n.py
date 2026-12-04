@@ -9,6 +9,7 @@ STRINGS: dict[str, str] = {
     "no response": "keine Antwort",
     "no permission": "keine Berechtigung",
     "disabled": "deaktiviert",
+    "No battery reported": "Meldet keinen Akku",
     "charging": "lädt",
     "verified": "verifiziert",
     "documented": "dokumentiert",
