@@ -27,20 +27,28 @@ def _budgeted(transport, deadline: float):
     return call
 
 
-def _read(driver: Driver, info: HidrawInfo, transport) -> tuple[str, Battery | None]:
+def _read(driver: Driver, info: HidrawInfo, transport) -> tuple[str, Battery | None, str | None]:
     try:
         battery = driver.read(info, transport)
     except NoBattery:
-        return "no_battery", None
+        return "no_battery", None, None
     except PermissionError:
-        return "no_permission", None
+        return "no_permission", None, None
     except Exception:  # device unplugged mid-read (OSError) or a malformed reply: only this device fails
         logging.getLogger(__name__).debug("driver read failed", exc_info=True)
-        return "no_response", None
-    return ("ok", battery) if battery else ("no_response", None)
+        return "no_response", None, None
+    if not battery:
+        return "no_response", None, None
+    unit_id = None
+    if driver.unit:
+        try:
+            unit_id = driver.unit(info, transport)  # same budgeted transport: cannot outlast the scan
+        except Exception:
+            logging.getLogger(__name__).debug("unit read failed", exc_info=True)
+    return "ok", battery, unit_id
 
 
-def _read_all(jobs: list, transport, timeout: float) -> list[tuple[str, Battery | None]]:
+def _read_all(jobs: list, transport, timeout: float) -> list[tuple[str, Battery | None, str | None]]:
     """Reads all jobs at once within one deadline; a driver that has not finished by then counts as no response."""
     deadline = time.monotonic() + timeout
     limited = _budgeted(transport, deadline)
@@ -48,7 +56,7 @@ def _read_all(jobs: list, transport, timeout: float) -> list[tuple[str, Battery 
     futures = [pool.submit(_read, d, info, limited) for d, info in jobs]
     wait(futures, timeout=max(0.0, deadline - time.monotonic()) + GRACE)
     pool.shutdown(wait=False, cancel_futures=True)  # never wait for a hung driver
-    return [fut.result() if fut.done() and not fut.cancelled() else ("no_response", None) for fut in futures]
+    return [fut.result() if fut.done() and not fut.cancelled() else ("no_response", None, None) for fut in futures]
 
 
 def _covered(info: HidrawInfo, kernel_paths: list[str]) -> bool:
@@ -85,7 +93,8 @@ def scan(*, experimental: bool = False, sysfs: Path = Path("/sys"), transport=tr
         valid = kb.percent is not None and 0 <= kb.percent <= 100
         readings.append(Reading(name, vid, pid, Tier.DOCUMENTED, "kernel",
                                 "ok" if valid else "no_response",
-                                Battery(kb.percent, kb.charging, kb.approximate) if valid else None))
+                                Battery(kb.percent, kb.charging, kb.approximate) if valid else None,
+                                kb.serial))
         kernel_paths.append(kb.hid_path)  # covered even when offline or unreadable
 
     # hid-logitech-dj gives each paired device its own child node; query those, not the receiver.
@@ -105,15 +114,20 @@ def scan(*, experimental: bool = False, sysfs: Path = Path("/sys"), transport=tr
 
     if jobs:
         results = _read_all(jobs, transport, timeout)
-        retry = [i for i, ((d, info), (status, _)) in enumerate(zip(jobs, results))
+        retry = [i for i, ((d, info), (status, _, _)) in enumerate(zip(jobs, results))
                  if status == "no_permission" and _in_udev_scope(info) and _just_added(info.node)]
         if retry:  # one more round at most, so a scan takes at most 2 * timeout + RETRY_DELAY
             time.sleep(RETRY_DELAY)
             for i, result in zip(retry, _read_all([jobs[i] for i in retry], transport, timeout)):
                 results[i] = result
-        for (d, info), (status, battery) in zip(jobs, results):
+        for (d, info), (status, battery, unit_id) in zip(jobs, results):
             if status == "no_battery" or (status == "no_permission" and not _in_udev_scope(info)):
                 continue  # nothing to show, or a node the shipped udev rule cannot open anyway
-            readings.append(Reading(info.name, info.vid, info.pid, d.tier, d.id, status, battery))
+            readings.append(Reading(info.name, info.vid, info.pid, d.tier, d.id, status, battery, unit_id))
 
-    return sorted(readings, key=lambda r: r.name)
+    seen, unique = set(), []
+    for r in readings:  # kernel readings come first, so they win over a driver reading of the same unit
+        if r.unit_id is None or r.unit_id not in seen:
+            unique.append(r)
+            seen.add(r.unit_id)
+    return sorted(unique, key=lambda r: r.name)

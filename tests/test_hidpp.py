@@ -121,6 +121,19 @@ class HidppTest(unittest.TestCase):
     def test_battery_feature_with_failing_getter_is_not_no_battery(self):
         self.assertIsNone(read(device(0xFF, {0x1004: (5, None)})))
 
+    def test_read_unit_returns_device_info_unit_id(self):
+        script = {req(0xFF, 0, 1): req(0xFF, 0, 1, b"\x04\x02"),
+                  req(0xFF, 0, 0, b"\x00\x03"): req(0xFF, 0, 0, b"\x02"),
+                  req(0xFF, 2, 0): req(0xFF, 2, 0, bytes.fromhex("001A2B3C4D004040BD")[:9])}
+        self.assertEqual(hidpp.read_unit(info(), fake(script)), "1A2B3C4D")
+        self.assertIs(hidpp.DRIVER.unit, hidpp.read_unit)
+
+    def test_read_unit_none_when_silent_or_no_device_info(self):
+        self.assertIsNone(hidpp.read_unit(info(), fake({})))
+        script = {req(0xFF, 0, 1): req(0xFF, 0, 1, b"\x04\x02"),
+                  req(0xFF, 0, 0, b"\x00\x03"): req(0xFF, 0, 0, b"\x00")}
+        self.assertIsNone(hidpp.read_unit(info(), fake(script)))
+
     def test_driver_registration(self):
         d = hidpp.DRIVER
         self.assertIs(DRIVERS[-1], d)

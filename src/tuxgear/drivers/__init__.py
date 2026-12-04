@@ -19,6 +19,8 @@ class Driver:
     matches: Callable[[HidrawInfo], bool]
     # read(info, transport=transact) -> Battery | None; may raise NoBattery
     read: Callable[..., Battery | None]
+    # unit(info, transport) -> internal serial number or None; lets core merge one device seen two ways
+    unit: Callable[[HidrawInfo, Callable], str | None] | None = None
 
 
 from tuxgear.drivers import astro_a50x, hidpp  # noqa: E402  (needs Driver defined first)

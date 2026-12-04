@@ -118,6 +118,14 @@ def _read(info: HidrawInfo, transport: Callable = transact) -> Battery | None:
     return None
 
 
+def read_unit(info: HidrawInfo, transport: Callable = transact) -> str | None:
+    """Unit id from the DEVICE_INFO feature (0x0003, getDeviceInfo): bytes 1-4 of the reply."""
+    dev = _find_device(transport, info.node)
+    fidx = _feature_index(transport, info.node, dev, 0x0003) if dev is not None else None
+    p = _call(transport, info.node, dev, fidx, 0) if fidx else None
+    return p[1:5].hex().upper() if p and len(p) >= 5 else None
+
+
 RECEIVERS = frozenset((VID, pid) for pid in (0xC52B, 0xC548, 0xC54D, 0xC539, 0xC53A))
 
 
@@ -133,4 +141,5 @@ DRIVER = Driver(
     usb_ids=tuple(sorted(RECEIVERS)),
     matches=lambda info: info.vid == VID and LONG in info.report_ids,
     read=_read,
+    unit=read_unit,
 )

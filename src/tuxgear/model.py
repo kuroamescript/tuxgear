@@ -24,6 +24,7 @@ class Reading:
     source: str  # "kernel" or a driver id
     status: str  # "ok" | "no_response" | "no_permission" | "disabled"
     battery: Battery | None
+    unit_id: str | None = None  # internal serial number, never exported: it is personal data
 
     def to_dict(self) -> dict:
         return {

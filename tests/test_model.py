@@ -15,3 +15,7 @@ class ReadingTest(unittest.TestCase):
     def test_no_battery_serialises_null(self):
         r = Reading("M", 0x046D, 0xC52B, Tier.REPORTED, "kernel", "no_response", None)
         self.assertIsNone(r.to_dict()["battery"])
+
+    def test_to_dict_has_no_unit_id(self):
+        r = Reading("M", 0x46D, 1, Tier.DOCUMENTED, "kernel", "ok", None, "1A2B3C4D")
+        self.assertNotIn("unit_id", r.to_dict())

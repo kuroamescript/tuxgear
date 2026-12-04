@@ -38,6 +38,12 @@ class CliTest(unittest.TestCase):
         _, out, _, _ = run(["--json"], [A50X])
         self.assertEqual(json.loads(out), [A50X.to_dict()])
 
+    def test_json_has_no_unit_id(self):
+        r = Reading("M", 1, 2, Tier.REPORTED, "hidpp", "ok", Battery(50, True), "1A2B3C4D")
+        _, out, _, _ = run(["--json"], [r])
+        self.assertNotIn("1A2B3C4D", out)
+        self.assertNotIn("unit_id", out)
+
     def test_text_line_format(self):
         _, out, _, _ = run([], [A50X])
         self.assertEqual(out, "A50 X: 94 % (verified, astro_a50x)\n")

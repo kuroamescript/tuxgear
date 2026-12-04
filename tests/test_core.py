@@ -115,6 +115,36 @@ class CoreScanTest(unittest.TestCase):
         self.assertEqual((r.vid, r.pid), (0x046D, 0x40BD))
         self.assertEqual(r.battery, Battery(80, False))
 
+    def test_kernel_reading_carries_unit_id(self):
+        add_receiver_and_mouse(self.root)
+        add_kernel(self.root, MOUSE, "PRO X2 SUPERSTRIKE", "80", serial_number="1a-2b-3c-4d")
+        (r,) = self.scan(transport=recorder())
+        self.assertEqual(r.unit_id, "1A2B3C4D")
+
+    def test_same_unit_id_gives_one_reading_kernel_first(self):
+        # the mouse charges by cable: the kernel battery sits under the receiver, the cable node is separate
+        add_hidraw(self.root, 1, RECEIVER, 0x046D, 0xC54D, "Logitech USB Receiver", (0x10, 0x11))
+        add_kernel(self.root, MOUSE, "PRO X2 SUPERSTRIKE", "80", serial_number="1a-2b-3c-4d")
+        add_hidraw(self.root, 2, "usb1/1-3/1-3:1.2/0003:046D:C094.0011", 0x046D, 0xC094,
+                   "PRO X2 SUPERSTRIKE", (0x10, 0x11))
+        drv = Driver(id="hidpp", tier=Tier.DOCUMENTED, experimental=False, usb_ids=(),
+                     matches=lambda info: info.pid == 0xC094, read=lambda info, t: Battery(70, True),
+                     unit=lambda info, t: "1A2B3C4D")
+        (r,) = self.scan(transport=recorder(), drivers=(drv,))
+        self.assertEqual((r.source, r.battery), ("kernel", Battery(80, False)))
+
+    def test_driver_reading_carries_unit_id_and_failing_unit_is_none(self):
+        add_a50x(self.root)
+        for unit, want in ((lambda i, t: "11223344", "11223344"), (self.boom, None)):
+            drv = Driver(id="x", tier=Tier.REPORTED, experimental=False, usb_ids=(),
+                         matches=lambda info: True, read=lambda i, t: Battery(50, False), unit=unit)
+            (r,) = self.scan(transport=recorder(), drivers=(drv,))
+            self.assertEqual((r.status, r.unit_id), ("ok", want))
+
+    @staticmethod
+    def boom(info, transport):
+        raise OSError("gone")
+
     def test_receiver_covered_when_kernel_battery_is_child(self):
         # only the receiver has a hidraw node; the kernel battery sits in a child HID device
         add_hidraw(self.root, 1, RECEIVER, 0x046D, 0xC54D, "Logitech USB Receiver", (0x10, 0x11))

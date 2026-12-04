@@ -29,6 +29,17 @@ class KernelBatteryTest(unittest.TestCase):
                 [KernelBattery("PRO X2 SUPERSTRIKE", 100, False, os.path.realpath(hid))],
             )
 
+    def test_serial_number_becomes_unit_id(self):
+        with tempfile.TemporaryDirectory() as d:
+            make_entry(Path(d), serial_number="1a-2b-3c-4d")
+            self.assertEqual(read_kernel_batteries(Path(d))[0].serial, "1A2B3C4D")
+
+    def test_serial_missing_or_malformed_is_none(self):
+        for value in (None, "not-a-serial", "1a-2b-3c"):
+            with self.subTest(value=value), tempfile.TemporaryDirectory() as d:
+                make_entry(Path(d), serial_number=value)
+                self.assertIsNone(read_kernel_batteries(Path(d))[0].serial)
+
     def test_charging_status(self):
         with tempfile.TemporaryDirectory() as d:
             make_entry(Path(d), status="Charging")
