@@ -6,6 +6,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-05
+
 ### Added
 - "Language" on the Settings page chooses Deutsch, English or the system language. The change shows after a restart that a button on the page offers.
 - A page for every device that has a battery reading or settings (a mouse, a headset). A mouse without a battery reading (for example on a cable) gets its own page and says "No battery reported". Two mice with the same name get two pages, the second named "(2)". A device that is reachable two ways, such as through the receiver and by cable, shows once.
