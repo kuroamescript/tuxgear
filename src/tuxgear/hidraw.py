@@ -1,3 +1,4 @@
+import logging
 import os
 import select
 import threading
@@ -7,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 _FRAME_MAX = 64
+log = logging.getLogger(__name__)
 _busy: dict[str, threading.Lock] = {}  # node -> held while one request of this process waits for its reply
 
 
@@ -96,7 +98,7 @@ def transact(
     match: Callable[[bytes], bool],
     timeout: float = 1.0,
 ) -> bytes | None:
-    """Write request, then return the first frame accepted by match, or None on timeout.
+    """Write request, then return the first frame accepted by match, or None on timeout or a refused write.
 
     Every open fd of a node sees every frame, so this process sends one request per node path at a time: two
     callers on the same path never take each other's replies. Other paths to the same device (a receiver and a
@@ -109,7 +111,12 @@ def transact(
     try:
         fd = os.open(node, os.O_RDWR | os.O_NONBLOCK)
         try:
-            os.write(fd, request)
+            try:
+                os.write(fd, request)
+            except BrokenPipeError:
+                # A Logitech receiver now and then refuses a report (USB stall) and takes the next one
+                log.warning("%s refused a request (broken pipe), treated as no answer", node)
+                return None
             deadline = time.monotonic() + timeout
             while (left := deadline - time.monotonic()) > 0:
                 if not select.select([fd], [], [], left)[0]:

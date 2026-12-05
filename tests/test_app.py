@@ -34,6 +34,9 @@ class AppTest(unittest.TestCase):
         self._lang = os.environ.get("LC_ALL")
         os.environ["LC_ALL"] = "en_US.UTF-8"
         self.addCleanup(i18n.set_language, None)  # run_app sets the language override
+        before = os.environ.get("LANGUAGE")  # and the LANGUAGE variable
+        self.addCleanup(lambda: os.environ.pop("LANGUAGE", None) if before is None
+                        else os.environ.__setitem__("LANGUAGE", before))
         self.name = f"tuxgear-test-{os.getpid()}-{id(self)}"
         self.addCleanup(QLocalServer.removeServer, self.name)
         self.lock_path = os.path.join(QDir.tempPath(), self.name + ".lock")
@@ -137,7 +140,8 @@ class AppTest(unittest.TestCase):
         store.load.side_effect = lambda: calls.append("load")
         with mock.patch.object(app, "instance_name", return_value=self.name), \
                 mock.patch.object(app, "signal_running_instance", return_value=False), \
-                mock.patch.object(app, "QApplication", mock.MagicMock()), \
+                mock.patch.object(app, "QApplication",
+                                  lambda argv: calls.append(("qt", os.environ.get("LANGUAGE"))) or mock.MagicMock()), \
                 mock.patch.object(app, "InstanceServer", lambda name: server), \
                 mock.patch.object(app, "ProfileStore", lambda: store), \
                 mock.patch.object(app, "ScanService", mock.MagicMock()), \
@@ -147,7 +151,8 @@ class AppTest(unittest.TestCase):
                 mock.patch.object(app.i18n, "set_language", lambda c: calls.append(("set", c))), \
                 mock.patch.object(app.os, "execv") as execv:
             app.run_app()
-        self.assertEqual(calls[:3], ["load", ("set", "en"), "translator"])
+        # set_language is mocked here, so the language is the system one from setUp (en_US)
+        self.assertEqual(calls[:4], ["load", ("set", "en"), ("qt", "en"), "translator"])
         execv.assert_not_called()
 
     def test_second_start_after_lock_resignals_instead_of_removing_live_socket(self):
@@ -288,6 +293,7 @@ class AppTest(unittest.TestCase):
                     mock.patch.object(app, "SoundService") as sound, \
                     mock.patch.object(app, "InstanceServer") as srv:
                 qa.return_value.exec.return_value = 7
+                store.return_value.language = None
                 self.assertEqual(app.run_app(True, show_window=show_window), 7)
                 qa.return_value.setQuitOnLastWindowClosed.assert_called_once_with(False)
                 svc.assert_called_once_with(True, scan=mock.ANY)
@@ -336,6 +342,7 @@ class AppTest(unittest.TestCase):
                 mock.patch.object(app, "SoundService") as sound, \
                 mock.patch.object(app, "InstanceServer"):
             mw.return_value.quitting = False
+            store.return_value.language = None  # a real store holds "de", "en" or None
             if load_error:
                 store.return_value.load.side_effect = load_error
             events = []

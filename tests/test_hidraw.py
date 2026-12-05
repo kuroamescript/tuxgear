@@ -87,6 +87,13 @@ class TransactTest(unittest.TestCase):
         result, _ = self._run([b"\x10skip"], timeout=0.05)
         self.assertIsNone(result)
 
+    def test_refused_write_is_no_answer_and_logged(self):
+        with mock.patch("os.write", side_effect=BrokenPipeError(32, "Broken pipe")), \
+                self.assertLogs("tuxgear.hidraw", "WARNING") as logs:
+            result, _ = self._run([b"\x11ok"])
+        self.assertIsNone(result)
+        self.assertIn("/dev/hidrawX", logs.output[0])
+
     def test_one_request_per_node_at_a_time_in_this_process(self):
         pairs = [socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET) for _ in range(2)]
         for mine, theirs in pairs:

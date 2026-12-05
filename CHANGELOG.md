@@ -6,6 +6,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Fixed
+- Dialog buttons (Yes, No, Cancel) now use the language chosen in TuxGear. On KDE Plasma they used to follow the desktop language, so an English TuxGear on a German desktop showed "Ja" and "Nein".
+- A Logitech receiver that now and then refuses a request no longer shows "The mouse is not reachable ([Errno 32] Broken pipe)". TuxGear now says the mouse did not answer and tries again with the next scan. The refusal is written to the log with the device path.
+
 ## [0.2.0] - 2026-12-05
 
 ### Added

@@ -134,11 +134,6 @@ def run_app(experimental: bool = False, show_window: bool = True) -> int:
     name = instance_name()
     if signal_running_instance(name):
         return 0
-    app = QApplication(sys.argv)
-    app.setDesktopFileName("tuxgear")  # lets Wayland compositors match the window to the menu entry
-    app.setWindowIcon(QIcon.fromTheme("battery"))
-    app.setQuitOnLastWindowClosed(False)
-    theme.apply(app)  # before any window: style, font, palette and stylesheet are read when a widget is polished
     store = ProfileStore()
     try:
         store.load()
@@ -146,6 +141,13 @@ def run_app(experimental: bool = False, show_window: bool = True) -> int:
     except ProfileStoreError as e:  # the store is now "broken": nothing is written or applied, the window says why
         store_error = str(e)
     i18n.set_language(store.language)  # before the Qt translator and the first tr()
+    # KDE's platform theme names dialog buttons in the LANGUAGE language and reads it while QApplication starts
+    os.environ["LANGUAGE"] = language()
+    app = QApplication(sys.argv)
+    app.setDesktopFileName("tuxgear")  # lets Wayland compositors match the window to the menu entry
+    app.setWindowIcon(QIcon.fromTheme("battery"))
+    app.setQuitOnLastWindowClosed(False)
+    theme.apply(app)  # before any window: style, font, palette and stylesheet are read when a widget is polished
     qt_translator = install_qt_translator(app)  # noqa: F841 (kept alive for the whole run)
     # Listen before building the window and tray so the gap in which a second start sees nobody stays short.
     server = claim_instance(name)
