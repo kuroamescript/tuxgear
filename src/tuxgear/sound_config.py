@@ -131,7 +131,8 @@ def wav_problem(path: str) -> str | None:
 
 def pick_target(sinks: list[dict]) -> Target | None:
     """The sink to play into, from the entries of `pactl -f json list sinks`: the A50 X Game sink, else the first
-    Logitech USB sink by name (never the A50 X Chat sink). Odd entries are skipped."""
+    Logitech USB sink by name (an A50 X without the Game/Chat split has one plain sink, which counts; its Chat
+    sink never does). Odd entries are skipped."""
     if any(isinstance(s, dict) and s.get("name") == GAME_SINK for s in sinks):
         return A50X
     found = []
@@ -141,8 +142,8 @@ def pick_target(sinks: list[dict]) -> Target | None:
             vid, pid = int(props["device.vendor.id"], 16), int(props["device.product.id"], 16)
             # shortcut: PipeWire sets no form factor, a Logitech USB speaker counts too; filter by
             # HeadsetControl/driver ids if that ever matters
-            if (vid == 0x046D and props["device.bus"] == "usb" and pid != A50X.pid
-                    and isinstance(name, str) and not name.startswith("tuxgear-")):
+            if (vid == 0x046D and props["device.bus"] == "usb" and isinstance(name, str)
+                    and not name.startswith("tuxgear-") and not (pid == A50X.pid and "chat" in name)):
                 label = props.get("device.description")
                 found.append(Target(name, label if isinstance(label, str) and label else name, vid, pid))
         except (KeyError, TypeError, ValueError):

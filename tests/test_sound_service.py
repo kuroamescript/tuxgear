@@ -446,6 +446,17 @@ class SoundServiceTest(unittest.TestCase):
         self.assertNotIn(threading.main_thread(), a.threads)
         self.assertEqual(self.got["problem"], [])
 
+    def test_first_use_of_a_tuxgear_output_writes_the_conf_and_asks_for_a_restart(self):
+        self.audio.nodes = {}
+        self.audio.sinks = [GAME_SINK, SPEAKERS]  # no TuxGear sink runs yet
+        svc = self.service()
+        self.refreshed(svc)
+        self.assertFalse(self.conf.exists())
+        svc.set_mode(EQ_NODE)
+        self.wait_for(lambda: self.got["problem"])
+        self.assertTrue(self.conf.exists())
+        self.assertTrue(self.got["state"][-1].needs_restart)
+
     def test_exceptions_follow_the_saved_list(self):
         svc = self.ready()
         conf = self.conf.read_text()
@@ -473,7 +484,7 @@ class SoundServiceTest(unittest.TestCase):
         later = node_name(SurroundProfile("Later", ""))
         svc.set_mode(later)
         self.wait_for(lambda: self.got["problem"])
-        self.assertEqual(self.got["problem"], ["This output is not running yet. Restart the audio first."])
+        self.assertEqual(self.got["problem"], ['This output is not running yet. Click "Set up surround", then "Restart audio".'])
         self.assertEqual(self.audio.named("pactl", "set-default-sink"), [])
         self.assertEqual(self.got["state"][-1].active, GAME_SINK)
         self.audio.errors["set-default-sink"] = subprocess.CalledProcessError(1, ["pactl"], "", "Failure\n")

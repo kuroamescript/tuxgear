@@ -255,7 +255,7 @@ class SoundTabTest(unittest.TestCase):
         tab.outputs.button(0).click()
         self.assertTrue(wait_for(self.app, lambda: self.problems))
         self.assertEqual(self.checked(tab.outputs), "Off")
-        self.assertEqual(self.problem_text(tab), "This output is not running yet. Restart the audio first.")
+        self.assertEqual(self.problem_text(tab), 'This output is not running yet. Click "Set up surround", then "Restart audio".')
 
     # --- equalizer -----------------------------------------------------------------------------
 

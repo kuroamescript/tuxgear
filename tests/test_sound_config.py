@@ -289,6 +289,11 @@ class TargetTest(unittest.TestCase):
                  sink("alsa_output.usb-Logitech_A50_X-00.stereo-chat", product="0x0b0b", description="A50 X")]
         self.assertEqual(pick_target(sinks), A50X)
 
+    def test_pick_target_a50x_without_the_game_split_uses_its_plain_sink(self):
+        plain = "alsa_output.usb-Logitech_A50_X-00.analog-stereo"
+        sinks = [sink(G535_SINK), sink(plain, product="0x0b0b", description="A50 X")]
+        self.assertEqual(pick_target(sinks), Target(plain, "A50 X", 0x046D, 0x0B0B))
+
     def test_pick_target_first_logitech_usb_sink_by_name(self):
         sinks = [sink("alsa_output.usb-Logitech_Z-00.analog-stereo", description="Z"),
                  sink("alsa_output.pci-0000_00_1f.3.analog-stereo", vendor="0x8086", bus="pci"),

@@ -50,7 +50,7 @@ class NotRunning(Exception):
 def explain(e: Exception) -> str:
     """One translated line for a failed audio command."""
     if isinstance(e, NotRunning):
-        return tr("This output is not running yet. Restart the audio first.")
+        return tr('This output is not running yet. Click "Set up surround", then "Restart audio".')
     if isinstance(e, subprocess.TimeoutExpired):
         return tr("The audio system did not answer in time.")
     if isinstance(e, subprocess.CalledProcessError):
@@ -327,6 +327,8 @@ class SoundService(QObject):
         if target != headset and not _ours(target):
             raise ValueError(f"not a TuxGear sink: {target!r}")
         exceptions = self._current().exceptions
+        if _ours(target) and not self._conf.exists():
+            self._write()  # first use: without the conf there is nothing to restart into
 
         def done(_, error):
             if error is None:

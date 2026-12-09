@@ -7,6 +7,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 ## [Unreleased]
 
 ### Fixed
+- Clicking "EQ only" or a surround output for the first time, before any sound setup existed, only said "This output is not running yet. Restart the audio first." and offered no restart. TuxGear now writes the sound setup first, so "Set up surround" shows the restart, and the message now says where to click.
+- The Sound section (surround and equalizer) now also shows for an A50 X that has only the one output Linux creates by default. Before, it appeared only after you split the headset into "Game" and "Chat" outputs yourself. On a headset without that split, the headset's Game/Voice balance knob does not affect the Sound section's output.
 - Dialog buttons (Yes, No, Cancel) now use the language chosen in TuxGear. On KDE Plasma they used to follow the desktop language, so an English TuxGear on a German desktop showed "Ja" and "Nein".
 - A Logitech receiver that now and then refuses a request no longer shows "The mouse is not reachable ([Errno 32] Broken pipe)". TuxGear now says the mouse did not answer and tries again with the next scan. The refusal is written to the log with the device path.
 

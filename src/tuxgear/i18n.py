@@ -156,8 +156,8 @@ STRINGS: dict[str, str] = {
     "The WAV file has an unsupported format (only PCM or float).":
         "Die WAV-Datei hat ein nicht unterstütztes Format (nur PCM oder Float).",
     "The WAV file has {n} channels. A HeSuVi file has 14.": "Die WAV-Datei hat {n} Kanäle. Eine HeSuVi-Datei hat 14.",
-    "This output is not running yet. Restart the audio first.":
-        "Diese Ausgabe läuft noch nicht. Zuerst Audio neu starten.",
+    'This output is not running yet. Click "Set up surround", then "Restart audio".':
+        'Diese Ausgabe läuft noch nicht. Auf „Raumklang einrichten“ klicken, dann „Audio neu starten“.',
     "The audio system did not answer in time.": "Das Audiosystem hat nicht rechtzeitig geantwortet.",
     "The audio system refused the change ({error}).": "Das Audiosystem hat die Änderung abgelehnt ({error}).",
     "The audio system is not reachable ({error}).": "Das Audiosystem ist nicht erreichbar ({error}).",
