@@ -6,6 +6,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-09
+
 ### Fixed
 - Clicking "EQ only" or a surround output for the first time, before any sound setup existed, only said "This output is not running yet. Restart the audio first." and offered no restart. TuxGear now writes the sound setup first, so "Set up surround" shows the restart, and the message now says where to click.
 - The Sound section (surround and equalizer) now also shows for an A50 X that has only the one output Linux creates by default. Before, it appeared only after you split the headset into "Game" and "Chat" outputs yourself. On a headset without that split, the headset's Game/Voice balance knob does not affect the Sound section's output.
